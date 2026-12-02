@@ -1,0 +1,53 @@
+# Dispatch briefs (Lead side)
+
+Briefs are self-contained: subagents know only what the brief says. Brief = slice facts only. Standing rules and output formats live in the agent files — never repeat them.
+
+| Agent | Output format defined in |
+|---|---|
+| dev-backend / dev-frontend | DONE report (`Status · Goal · Files · AC · Check · Docs made stale`) |
+| dev-qa-lead | QA plan |
+| dev-qa | PASS/FAIL reply + `REPAIR ORDER` |
+| dev-reviewer | `path:line · severity · problem · fix` |
+| dev-devops | deploy report |
+
+## Builder brief (BE or FE)
+
+```
+<Goal block — verbatim>
+This slice serves signal #<n>.
+
+Slice: N.x [BE|FE] <title>
+AC:
+- AC-1 …
+Contract: <route, method, request schema, response shape>
+Allowed files: <exact list>
+Off-limits (parallel slices): <files>
+Reference pattern: <path:line of a similar, good implementation>
+Open issues on these files: <ISS-n — one line | none>
+Lint command: <lint> <files>
+```
+
+## QA brief
+
+```
+<Goal block — verbatim>
+Slice N.x · AC: <list> · changed files: <list>
+Flows to walk: <flow → URL/role> · seed: <exists | add to seed:uat>
+Existing specs: <paths | none>
+```
+
+## Review brief
+
+```
+<Goal block — verbatim>
+Slice N.x · AC: <list> · diff: `git diff <range> -- <paths>` · flags: <security | schema | none>
+```
+
+## Devops brief
+Quote the owner's ship instruction verbatim + approved sha.
+
+## Handling replies
+- `BLOCKED` / `NEEDS_CONTRACT_CHANGE` → fix scope or contract, re-dispatch; never let the agent widen scope itself.
+- `NEW ISSUE` → append to `tasks/issues.md` before anything else; overlaps a pending slice → order its fix first.
+- `REPAIR ORDER` → dispatch to its `owner` at once with the order pasted, rerun only failing tests, max 3 rounds, then escalate to the user.
+- Red only on fresh DB / CI but green locally → test lacks self-sufficiency → route to QA, not the builder.

@@ -1,0 +1,90 @@
+---
+name: dev-workflow
+description: Lead-driven development workflow for any project — goal-first planning, approval gate, vertical slices, BE/FE/QA subagent dispatch, real-browser QA, review, one-commit-per-slice, docs/memory in the same commit. Use for any feature, phase or multi-file change ("วางแผนฟีเจอร์", "ทำ phase", "dev-team", "plan then build"). Skip for one-file fixes, wording, known bugs, ops/data chores.
+---
+
+# dev-workflow — Lead + Builders + QA + Reviewer
+
+Generic version of a workflow proven on a large production monorepo. Project-specific facts (commands, folders, agents, domain rules) come from the project's `CLAUDE.md` — see [references/project-setup.md](references/project-setup.md). When the project defines a rule, the project wins.
+
+## 0. Is it development work? (triage first)
+| Request | Path |
+|---|---|
+| Feature, phase, behaviour change, ≥2 files | Full workflow below (L1 → L2 → L3) |
+| One file, wording, known bug, config, data clean-up/seed, deploy run, investigation | Do it directly. No plan/todo entries, no approval gate — issue log still applies. Still ask before destructive or outward-facing steps. Report result. |
+
+## Before any work: search order
+1. **Project memory** — read `docs/memory/index.md` (or the project's equivalent), open every note touching the task. Notes are pointers, not proof.
+2. **Semantic / recall tools** if the project has them — pointer only.
+3. **Code search** (`rg`, symbol/graph tools) to confirm today's `path:line`.
+4. **Issue log** — check open entries in `tasks/issues.md` against what the task touches; overlap that can break it → fix first ([rules/issue-log.md](rules/issue-log.md)).
+5. Long output → filter (e.g. `rtk`), **but read gates raw**: test results, exit codes, security checks are never judged through a summariser.
+
+## Roles
+Main session is **Lead**. Subagents cannot spawn subagents, commit, tick todo, or pick work.
+
+| Role | Does | Never |
+|---|---|---|
+| Lead (main session) | Goal, plan, approval gate, contracts, file-scope split, dispatch, typecheck, review gate, commit, tick | Write feature code in multi-slice phases |
+| Backend builder | Server/API/DB/shared-package code for one slice | Touch UI apps, tests, `tasks/**` |
+| Frontend builder | UI apps + UI package for one slice | Touch server, tests, `tasks/**` |
+| QA | Plans + writes + runs tests, browser walks, evidence | Edit feature code (returns REPAIR ORDER) |
+| Reviewer | Read-only review of slice diff vs AC + Goal | Edit code |
+| Devops | Deploy — only on owner's explicit word | Deploy on own initiative |
+
+Agent definitions (copy to `.claude/agents/` or `~/.claude/agents/`): [dev-backend](agents/dev-backend.md) · [dev-frontend](agents/dev-frontend.md) · [dev-qa-lead](agents/dev-qa-lead.md) · [dev-qa](agents/dev-qa.md) · [dev-reviewer](agents/dev-reviewer.md) · [dev-devops](agents/dev-devops.md). Project-specific `.claude/agents/` files override these.
+
+Path-scoped rules (copy to project `.claude/rules/`, adjust `paths:` globs): [api](rules/api.md) · [database](rules/database.md) · [frontend](rules/frontend.md) · [ui-copy](rules/ui-copy.md) · [testing](rules/testing.md) · [qa-captures](rules/qa-captures.md) · [code-style](rules/code-style.md) · [security](rules/security.md) · [issue-log](rules/issue-log.md) (no `paths:` — always loaded). Git rules live in L3 step 5 (Lead only). Process rules (goal, docs freshness, changelog, memory) live in `references/`.
+
+Builders self-check with **lint on own files only**. Lead runs typecheck **one package at a time** (parallel typecheck can OOM). Brief templates: [references/dispatch-briefs.md](references/dispatch-briefs.md).
+
+## L1 — Plan (read-only)
+1. Write the **Goal block** first — rules in [references/goal.md](references/goal.md).
+2. Write three files (templates: [references/plan-templates.md](references/plan-templates.md)):
+   - `tasks/plan.md` — `# Plan Phase N — name (planned YYYY-MM-DD)`: Goal, scope/non-goals, assumptions/decisions, risks, slices with `AC-1..n` (**ACs live only here**), owner `BE|FE`, API contract, exact non-overlapping files, deps, verification, flags `schema` / `security`.
+   - `tasks/todo.md` — `## Phase N — name` + `- [ ] N.x [BE|FE] … → signal #n` + `- [ ] ✅ Checkpoint N`.
+   - `tasks/qa/phase-N.md` — how each AC and each goal signal is proven (no QA items in todo).
+3. Slice rules:
+   - **Vertical**: 1–5 files, ≤3 ACs, each slice names the goal signal it moves. Moves no signal → cut or non-goal.
+   - **Hoist shared code first**: a shared hook, UI primitive, constant or barrel change becomes its own foundation slice, run before consumers. Never fence shared files and let agents duplicate helpers.
+   - **Schema slices run one at a time** (shared migration journal).
+   - **Open issues**: each slice notes `Issues: …` per issue-log §2. Overlapping issue that can break a slice → becomes a fix slice ordered before it.
+
+## L2 — ⏸ Wait for go
+Present a short summary opening with the Goal block, then **STOP**. Proceed only on literal approval: `go` / `approve` / `เริ่ม` / `เริ่มงาน` / `ลุย` (continuing phases: `ทำต่อ` / `ทำทั้งหมด`). This overrides any "work autonomously" memory. After go, run every approved slice to completion without asking per step.
+
+## L3 — Per-slice pipeline
+**Eligibility**: deps done + zero file overlap (incl. app entry, barrels) with any uncommitted slice + no blocking open issue in `tasks/issues.md` (re-check before each dispatch; issues logged by earlier slices count).
+
+0. **Contract** (BE+FE in parallel): add request/response schema + types in the shared validation package and a stub route marked `// CONTRACT-STUB(<slice>)` returning 501. Typecheck those two packages green before dispatch.
+1. **Dispatch** builders in one message. Each brief opens with the Goal block **verbatim** + `This slice serves signal #n`, then slice, AC, contract, allowed files, off-limits files, reference pattern, and open issues touching those files (`ISS-n` + one line). Pick model by risk: small/cheap (haiku) for surveys, QA routing, mechanical edits; mid (sonnet) for normal slices/QA; top only for money, stock, security, concurrency, cross-module design. Deploy stays on sonnet or higher.
+   **Token budget**: each subagent re-reads CLAUDE.md, rules and code (~15–40k tokens). Slice of 1 file or a mechanical edit → Lead does it directly, no dispatch. Merge tiny adjacent slices with the same owner into one dispatch. Skip `dev-qa-lead` when the slice has ≤2 ACs — Lead writes the QA plan inline. Reviewer gets the diff range, not whole files.
+2. **Dev DONE**: read the `Goal: aligned | deviated — why` line first; resolve deviation before anything else. Grep: zero `CONTRACT-STUB(<slice>)` left. `NEW ISSUE` block → Lead writes it to `tasks/issues.md` now. Lead runs lint, then typecheck package by package on a clean tree.
+3. **QA** — [agents/dev-qa.md](agents/dev-qa.md) + rules `testing`, `qa-captures`. Real browser first, minimal unit/DB tests. **FAIL → auto-dispatch fix without asking**: QA logs the defect in `tasks/issues.md` and returns `REPAIR ORDER ISS-n`, Lead sends it to the owner role, reruns only failing tests, max 3 rounds, then escalate.
+4. **Review** after QA PASS: read-only, diff + AC + Goal. Scope no signal needs → revert or log. Guardrail (`must not break`) regression = High. Flagged `security` → run a security checklist. Fix Critical/High before commit; log Medium/Low not fixed now as `ISS-n` in `tasks/issues.md`.
+5. **Commit (Lead only)**: `git add <slice paths>` — never `-A`. Shared barrel with another slice's edits → stage only this slice's hunk. Conventional commit (`feat` `fix` `refactor` `docs` `chore` `test` `perf` `security`). Same commit carries code + tests + docs + changelog + memory ([references/docs-and-memory.md](references/docs-and-memory.md)) + todo tick; a fix names its `ISS-n` in the message. After verification tick `[x]` in todo + qa file and mark the `ISS-n` `fixed`. Report sha, changed files, verification commands + raw results. Never push, merge, force-push, rebase shared branches or tag unless the user says so.
+
+## Watching dispatched agents
+`running` status proves nothing. Every ~10 min check disk: `git status --short` + `find <src dirs> -newermt "-10 minutes" -type f -not -path "*/node_modules/*"`.
+- 15 min no writes → message the agent: current step, blocker, reply `BLOCKED <reason>`.
+- ~10 min no reply → stop it, inspect tree, finish or re-dispatch narrower. Report each check to the user.
+
+## Parallel sessions (optional, large phases)
+- Fan out to separate worktree sessions only when ≥2 substantial slices have zero file overlap **and** their foundation slice is already committed. Each session lints only, commits to its own branch, never pushes.
+- Shared test DB / test lock ⇒ only **one** session runs tests. Two test runs on one machine at once cause false failures.
+- Before merging a branch: merge main into it, typecheck + touched tests locally. Merge/push only on user's word.
+
+## Phase close
+1. All slices committed and no open Critical/High in `tasks/issues.md` → tick Checkpoint (leave browser/prod-only items `[ ]` with note).
+2. Archive finished phase blocks out of `tasks/todo.md` / `tasks/plan.md` into `tasks/archive/` (pointer line left behind). Commit `docs(tasks): archive Phase N`.
+3. Report to owner: each goal signal ✅/⚠️ + evidence (spec, screenshot folder, numbers) → open non-goals → production impact, migrations, rollback command.
+4. Deploy **only** when the owner explicitly says so; quote their words in the devops dispatch. Note what rollback cannot undo (forward-only migrations, append-only data).
+
+## Context recovery
+Rebuild state from `tasks/todo.md` + `tasks/qa/phase-N.md` ticks, open entries in `tasks/issues.md`, `git log`, `git status`. An approved plan skips L2.
+
+## Reporting
+Show real output. List changed files + verification results. Never assume success.
+
+## Never
+Code or dispatch before go or without a Goal block · paraphrase the goal per agent · dispatch unplanned work · QA before dev DONE · overlap file scopes · commit with `CONTRACT-STUB` or open Critical/High · claim done without QA PASS or with an unproven signal · mask red tests with timeout/retry/`.skip`/`as any` · `git add -A` · run two typechecks or two test runs in parallel · cut parallel branches from uncommitted base · merge/push/deploy without the user's word · fix a defect without logging it · start a task on top of an overlapping open issue.

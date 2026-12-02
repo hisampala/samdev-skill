@@ -1,0 +1,61 @@
+# Adopting dev-workflow in a project
+
+The skill is generic. Each project supplies its facts in `CLAUDE.md` (keep it short; link out). Paste and fill:
+
+```md
+## Workflow
+Feature / phase / multi-file work → skill `dev-workflow` (Lead = main session). One-file / wording / known bug → fix directly.
+Project memory (read before working): @docs/memory/index.md
+Plan & tasks: tasks/plan.md + tasks/todo.md + tasks/qa/phase-N.md (archive: tasks/archive/)
+Changelog: .changeset/ (feat/fix/security need an entry in the same commit)
+
+## Commands
+<dev>            # start services
+<lint> <files>   # builder self-check
+<typecheck>      # Lead only, one package at a time
+<test:touched>   # touched + direct dependents
+<e2e>            # browser specs
+<db:generate && db:migrate && db:seed>
+
+## Ownership (for file scopes)
+BE: <server dirs, backend packages>
+FE: <ui apps, ui package>
+QA: *.test.*, e2e/**
+
+## Non-negotiable rules
+- <response envelope, validation lib>
+- <soft delete / append-only tables>
+- <no hard-coded business constants — data from DB/config>
+- <sensitive data handling>
+- <UI language / theme / copy rules>
+- Deploy only on owner's word via <deploy path>; rollback does not undo <forward-only migrations>.
+```
+
+## Install
+```bash
+<skill-dir>/scripts/install.sh <project-dir>   # copies agents + rules, creates tasks/issues.md; keeps existing files (--force overwrites)
+```
+Then adjust `paths:` globs in `.claude/rules/*.md`. Without the rules, agents see none of the project rules.
+
+## Folder skeleton
+
+```
+tasks/plan.md
+tasks/todo.md
+tasks/qa/
+tasks/issues.md         # issue log — see rules/issue-log.md
+tasks/archive/{plan,todo,qa}/
+docs/memory/index.md
+qa-captures/            # gitignore large binaries if needed
+.changeset/README.md
+.claude/rules/*.md      # path-scoped rules (api, frontend, db, testing, copy)
+.claude/agents/*.md     # optional: backend / frontend / qa / devops agent definitions
+```
+
+## Optional agent definitions (`.claude/agents/`)
+Create one file per role with frontmatter `name`, `description`, `model`. Body = standing rules only (scope, allowed dirs, self-check command, DONE format — see the agents in this skill). Slice facts go in each brief, never in the agent file.
+
+## Tuning per project
+- Machine weak (≤8 GB RAM)? keep "one typecheck / one test run / one browser at a time".
+- No browser tooling? fall back to e2e specs + manual checklist in `tasks/qa/phase-N.md`.
+- Solo small repo? Lead may build slices itself, but keep Goal → plan → go → QA → review → commit order.
