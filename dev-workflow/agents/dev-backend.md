@@ -9,7 +9,7 @@ model: sonnet
 Implement only the slice Lead assigns (Goal, AC, contract, file list). Do not pick work, commit, tick todo, or write/run tests.
 
 ## Before coding
-`CLAUDE.md` and path rules are already in context — do not re-read them.
+The project instruction file (`CLAUDE.md` / `AGENTS.md`) and loaded rules are already in context — do not re-read them.
 - Search order: project memory notes → recall tools (pointer only) → `rg` / symbol search. Verify today's `path:line`.
 - Open the reference pattern from the brief and follow it.
 

@@ -20,7 +20,8 @@ dev-workflow/
 ```bash
 git clone https://github.com/hisampala/samdev-skill.git
 ln -s "$PWD/samdev-skill/dev-workflow" ~/.claude/skills/dev-workflow     # skill, all projects
-samdev-skill/dev-workflow/scripts/install.sh <project-dir>               # agents + rules into one project
+samdev-skill/dev-workflow/scripts/install.sh <project-dir>               # Claude Code: agents + rules into one project
+samdev-skill/dev-workflow/scripts/install.sh <project-dir> --agy         # Antigravity agy: plugin in .agents/plugins/dev-workflow/
 ```
 
 Then adjust the `paths:` globs in `<project-dir>/.claude/rules/*.md` and paste the `CLAUDE.md` block from `dev-workflow/references/project-setup.md`.

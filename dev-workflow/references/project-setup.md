@@ -33,9 +33,11 @@ QA: *.test.*, e2e/**
 
 ## Install
 ```bash
-<skill-dir>/scripts/install.sh <project-dir>   # copies agents + rules, creates tasks/issues.md; keeps existing files (--force overwrites)
+<skill-dir>/scripts/install.sh <project-dir>          # Claude Code: agents + rules -> .claude/, creates tasks/issues.md
+<skill-dir>/scripts/install.sh <project-dir> --agy    # Antigravity agy: plugin -> .agents/plugins/dev-workflow/
+<skill-dir>/scripts/install.sh <project-dir> --all    # both; existing files are kept unless --force
 ```
-Then adjust `paths:` globs in `.claude/rules/*.md`. Without the rules, agents see none of the project rules.
+Then adjust `paths:` globs in `.claude/rules/*.md`. For `agy`, put the project facts below in `AGENTS.md` (it does not read `CLAUDE.md` or `.claude/`) and check with `agy plugin validate .agents/plugins/dev-workflow`. Without the rules, agents see none of the project rules.
 
 ## Folder skeleton
 

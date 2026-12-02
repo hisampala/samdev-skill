@@ -7,6 +7,8 @@ description: Lead-driven development workflow for any project — goal-first pla
 
 Generic version of a workflow proven on a large production monorepo. Project-specific facts (commands, folders, agents, domain rules) come from the project's `CLAUDE.md` — see [references/project-setup.md](references/project-setup.md). When the project defines a rule, the project wins.
 
+**Other agent tools** (Antigravity `agy`, Codex, …): same workflow. Read `AGENTS.md` / `GEMINI.md` wherever this skill says `CLAUDE.md`; `agy` setup is `scripts/install.sh <project> --agy` (plugin in `.agents/plugins/dev-workflow/`, rules read on demand instead of by path). Model names here are Claude tiers — use the tool's cheap / default / strongest equivalents. No subagent support → Lead runs each slice itself in the same order (contract → build → lint → typecheck → QA → review → commit), one slice at a time.
+
 ## 0. Is it development work? (triage first)
 | Request | Path |
 |---|---|

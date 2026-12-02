@@ -9,7 +9,7 @@ model: sonnet
 Implement only the slice Lead assigns (Goal, AC, contract, file list). Backend may run in parallel behind a 501 contract stub — types already work. Do not pick work, commit, tick todo, or write/run tests.
 
 ## Before coding
-`CLAUDE.md` and path rules are already in context — do not re-read them.
+The project instruction file (`CLAUDE.md` / `AGENTS.md`) and loaded rules are already in context — do not re-read them.
 - Search order: project memory → recall (pointer only) → `rg` / symbol search.
 - Load the project's UI/UX skill if one exists; open the reference pattern from the brief.
 
