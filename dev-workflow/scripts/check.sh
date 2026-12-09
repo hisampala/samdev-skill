@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mechanical gate checks for dev-workflow. Run from the project root.
 # Usage: check.sh [plan|commit|close] [--plan <file>] [--issues <file>]
-#   plan    Goal block + signals, every slice names a signal, no file listed in two slices
+#   plan    every Goal block has 2-4 signals, every slice names an existing signal and its files,
+#           no file shared by two slices of one phase unless one depends on the other
 #   commit  plan checks + no CONTRACT-STUB left in source
 #   close   commit checks + no open Critical/High issue
 # Exit 0 = clean, 1 = at least one FAIL. WARN never fails.
@@ -18,35 +19,50 @@ ok()   { echo "ok    $*"; }
 warn() { echo "WARN  $*"; }
 
 if [ ! -f "$PLAN" ]; then fail "$PLAN not found"; else
-  # Goal block and its signals
-  SIG=$(awk '/^## (Goal|เป้าหมาย)/{g=1;next} /^## /{g=0} g && /^[[:space:]]+[0-9]+\. /{n++} END{print n+0}' "$PLAN")
-  if ! grep -Eq '^## (Goal|เป้าหมาย)' "$PLAN"; then fail "no Goal block in $PLAN"
-  elif [ "$SIG" -lt 2 ] || [ "$SIG" -gt 4 ]; then fail "Goal has $SIG signals (need 2-4)"
-  else ok "Goal block with $SIG signals"; fi
-  for k in 'Not this round|ไม่ใช่เป้าหมาย' 'Must not break|ห้ามเสีย'; do
-    grep -Eq "$k" "$PLAN" || fail "Goal block lacks: ${k%%|*}"
-  done
-  # Slices: each names a signal, an existing signal number, and has files
-  SL=$(awk -v max="$SIG" '
-    /^### /{ if (s!="" && !f) print "NOFILES\t" s; s=$0; f=0; n++
-             if ($0 !~ /signals? #[0-9]/) print "NOSIGNAL\t" $0
-             else { t=$0; while (match(t,/#[0-9]+/)) { v=substr(t,RSTART+1,RLENGTH-1)+0; if (v<1||v>max) print "BADSIGNAL\t" $0; t=substr(t,RSTART+RLENGTH) } } }
-    s!="" && /\*\*Files/ {f=1}
-    END{ if (s!="" && !f) print "NOFILES\t" s; print "COUNT\t" n+0 }' "$PLAN")
-  N=$(printf '%s\n' "$SL" | awk -F'\t' '$1=="COUNT"{print $2}')
-  [ "$N" -gt 0 ] && ok "$N slices" || fail "no slices (### headings) in $PLAN"
-  printf '%s\n' "$SL" | awk -F'\t' '$1=="NOSIGNAL"{print "FAIL  slice names no signal: " $2} $1=="BADSIGNAL"{print "FAIL  slice names a signal that does not exist: " $2} $1=="NOFILES"{print "FAIL  slice has no Files line: " $2}'
-  FAILS=$((FAILS + $(printf '%s\n' "$SL" | grep -Ec '^(NOSIGNAL|BADSIGNAL|NOFILES)')))
-  # File overlap between slices
-  OV=$(awk '
-    /^### /{s=$0; sub(/^### /,"",s); sub(/ .*/,"",s)}
-    s!="" && /\*\*Files/ { t=$0; while (match(t,/`[^`]+`/)) { p=substr(t,RSTART+1,RLENGTH-2); if ((p in own) && own[p]!=s) print p " -> " own[p] " and " s; else own[p]=s; t=substr(t,RSTART+RLENGTH) } }' "$PLAN")
-  if [ -n "$OV" ]; then printf '%s\n' "$OV" | while IFS= read -r l; do echo "FAIL  file in two slices: $l"; done; FAILS=$((FAILS + $(printf '%s\n' "$OV" | wc -l)))
-  else ok "no file listed in two slices"; fi
+  # One awk pass: every Goal block has 2-4 signals + non-goals + guardrails; every slice names an
+  # existing signal and lists files; a file shared by two slices of the SAME phase is fine only when
+  # one depends on the other (directly or through other slices) - otherwise they could run in parallel.
+  OUT=$(awk '
+    function endgoal() { if (ing) { goals++
+        if (sig<2 || sig>4) print "FAIL\tGoal block at line " gl " has " sig " signals (need 2-4)"
+        if (!ng) print "FAIL\tGoal block at line " gl " lacks: Not this round"
+        if (!mb) print "FAIL\tGoal block at line " gl " lacks: Must not break"
+        lastsig=sig } ing=0 }
+    function endslice() { if (sid!="" && !hasf) print "FAIL\tslice has no Files line: " stitle }
+    /^## (Goal|เป้าหมาย)/ { endgoal(); ing=1; gl=NR; sig=0; ng=0; mb=0; next }
+    /^#{1,3} / && !/^## (Goal|เป้าหมาย)/ { endgoal() }
+    ing && /^[[:space:]]+[0-9]+\. / { sig++ }
+    ing && /Not this round|ไม่ใช่เป้าหมาย/ { ng=1 }
+    ing && /Must not break|ห้ามเสีย/ { mb=1 }
+    /^### [0-9]+\.[0-9]+/ { endslice(); stitle=$0; sid=$2; hasf=0; n++; ids[n]=sid
+        if ($0 !~ /signals? #[0-9]/) print "FAIL\tslice names no signal: " $0
+        else { t=$0; while (match(t,/#[0-9]+/)) { v=substr(t,RSTART+1,RLENGTH-1)+0
+                 if (lastsig && (v<1 || v>lastsig)) print "FAIL\tslice names signal #" v " but its Goal has " lastsig ": " $0
+                 t=substr(t,RSTART+RLENGTH) } }
+        next }
+    /^#{1,3} / { endslice(); sid="" }
+    sid!="" && /\*\*Files/ { hasf=1; t=$0
+        while (match(t,/`[^`]+`/)) { f=substr(t,RSTART+1,RLENGTH-2); k=++nf[sid]; files[sid,k]=f; t=substr(t,RSTART+RLENGTH) } }
+    sid!="" && /\*\*Deps/ { t=$0; while (match(t,/[0-9]+\.[0-9]+/)) { dep[sid,substr(t,RSTART,RLENGTH)]=1; t=substr(t,RSTART+RLENGTH) } }
+    END { endgoal(); endslice()
+      print "INFO\t" goals+0 " Goal block(s), " n+0 " slice(s)"
+      if (!goals) print "FAIL\tno Goal block"
+      if (!n) print "FAIL\tno slices (### N.x headings)"
+      do { ch=0                                   # transitive closure of Deps
+        for (a=1;a<=n;a++) for (b=1;b<=n;b++) if (dep[ids[a],ids[b]]) for (c=1;c<=n;c++)
+          if (dep[ids[b],ids[c]] && !dep[ids[a],ids[c]]) { dep[ids[a],ids[c]]=1; ch=1 } } while (ch)
+      for (a=1;a<=n;a++) for (b=a+1;b<=n;b++) { x=ids[a]; y=ids[b]
+        px=x; sub(/\..*/,"",px); py=y; sub(/\..*/,"",py); if (px!=py) continue
+        if (dep[x,y] || dep[y,x]) continue
+        for (i=1;i<=nf[x];i++) for (j=1;j<=nf[y];j++) if (files[x,i]==files[y,j])
+          print "FAIL\tfile in two slices with no Deps between them: " files[x,i] " -> " x " and " y } }' "$PLAN")
+  printf '%s\n' "$OUT" | awk -F'\t' '$1=="INFO"{print "ok    " $2} $1=="FAIL"{print "FAIL  " $2}'
+  FAILS=$((FAILS + $(printf '%s\n' "$OUT" | grep -c '^FAIL')))
+  printf '%s\n' "$OUT" | grep -q '^FAIL.*two slices' || ok "no unordered file overlap inside a phase"
 fi
 
 if [ "$MODE" != plan ]; then
-  STUBS=$(grep -rnI "CONTRACT-STUB" . --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.claude --exclude-dir=.agents --exclude-dir=tasks --exclude-dir=docs --exclude-dir=dist --exclude-dir=vendor 2>/dev/null | cut -c1-160)
+  STUBS=$(grep -rnIF "CONTRACT-STUB(" . --exclude='*check.sh' --exclude='*.md' --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.claude --exclude-dir=.agents --exclude-dir=tasks --exclude-dir=docs --exclude-dir=dist --exclude-dir=vendor 2>/dev/null | cut -c1-160)
   if [ -n "$STUBS" ]; then printf '%s\n' "$STUBS" | sed 's/^/FAIL  stub left: /'; FAILS=$((FAILS + $(printf '%s\n' "$STUBS" | wc -l)))
   else ok "no CONTRACT-STUB in source"; fi
 fi
