@@ -1,6 +1,6 @@
 # Dispatch briefs (Lead side)
 
-Briefs are self-contained: subagents know only what the brief says. Brief = slice facts only. Standing rules and output formats live in the agent files — never repeat them.
+Briefs are self-contained: subagents know only what the brief says. When caveman is active add one line to every brief: `Reply: terse — fragments, no preamble, exact paths/errors/numbers; files you write stay in normal prose.` (conditions: [token-tools.md](token-tools.md)). Brief = slice facts only. Standing rules and output formats live in the agent files — never repeat them.
 
 | Agent | Output format defined in |
 |---|---|

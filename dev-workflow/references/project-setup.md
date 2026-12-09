@@ -64,6 +64,9 @@ Create one file per role with frontmatter `name`, `description`, `model`. Body =
 - **ruvector** (MCP `ruvector`, pinned version): recall in English; write memories only through the MCP tool (the CLI embeds with another provenance and locks the store); keep `ruvector.db` and `.ruvector/` out of git.
 - Add a source entry-point map to `CLAUDE.md` / `AGENTS.md` (which folder holds routes, UI, schema, validation) — it is the fastest search aid of all.
 
+## Optional token tools
+`rtk` (shell output filter) and `caveman` (terse replies) are used when present — conditions in [token-tools.md](token-tools.md). Name the raw form of each gate command in `CLAUDE.md` / `AGENTS.md` if a hook rewrites commands (e.g. `rtk proxy bun test`).
+
 ## Tuning per project
 - Machine weak (≤8 GB RAM)? keep "one typecheck / one test run / one browser at a time".
 - No browser tooling? fall back to e2e specs + manual checklist in `tasks/qa/phase-N.md`.

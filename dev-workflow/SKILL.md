@@ -24,7 +24,7 @@ Generic version of a workflow proven on a large production monorepo. Project-spe
 3. **Code search** — SocratiCode index first when it is fresh (`codebase_status` once per session), `rg` for exact names and whenever the index is missing or stale; always confirm today's `path:line` on disk. A stale index is worse than none: it returns code that no longer exists.
    Broad or cross-module question (where / who calls / what breaks) → dispatch [`dev-search`](agents/dev-search.md) and keep only its pointers. Known file or exact name → look it up directly, no dispatch.
 4. **Issue log** — check open entries in `tasks/issues.md` against what the task touches; overlap that can break it → fix first ([rules/issue-log.md](rules/issue-log.md)).
-5. Long output → filter (e.g. `rtk`), **but read gates raw**: test results, exit codes, security checks are never judged through a summariser.
+5. **Token tools** ([references/token-tools.md](references/token-tools.md)) — `rtk` present → use it for looking around and long logs, **but read gates raw** (`rtk proxy <cmd>`): test results, typecheck, exit codes, counts, security checks, and any text that gets quoted or patched are never judged through a filter; odd or empty filtered output → re-run raw. `caveman` present → terse for status lines, briefs and agent replies; never for files on disk, the Goal block, user-facing copy, or destructive/security confirmations.
 
 ## Roles
 Main session is **Lead**. Subagents cannot spawn subagents, commit, tick todo, or pick work.
