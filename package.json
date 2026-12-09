@@ -1,6 +1,6 @@
 {
   "name": "samdev-skill",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Development workflow skills for AI coding agents: dev-workflow, dev-debug, dev-hotfix, dev-refactor, dev-retro (Claude Code and Antigravity agy).",
   "bin": {
     "samdev-skill": "bin/cli.js"
