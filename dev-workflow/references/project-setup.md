@@ -57,6 +57,11 @@ qa-captures/            # gitignore large binaries if needed
 ## Optional agent definitions (`.claude/agents/`)
 Create one file per role with frontmatter `name`, `description`, `model`. Body = standing rules only (scope, allowed dirs, self-check command, DONE format — see the agents in this skill). Slice facts go in each brief, never in the agent file.
 
+## Optional search tools (used by `dev-search`)
+- **SocratiCode** (MCP plugin, needs Docker): `codebase_index` once per project, keep the file watcher on (`codebase_watch`), list docs/tasks one file at a time as context artifacts. Without it `dev-search` runs in `rg` mode.
+- **ruvector** (MCP `ruvector`, pinned version): recall in English; write memories only through the MCP tool (the CLI embeds with another provenance and locks the store); keep `ruvector.db` and `.ruvector/` out of git.
+- Add a source entry-point map to `CLAUDE.md` / `AGENTS.md` (which folder holds routes, UI, schema, validation) — it is the fastest search aid of all.
+
 ## Tuning per project
 - Machine weak (≤8 GB RAM)? keep "one typecheck / one test run / one browser at a time".
 - No browser tooling? fall back to e2e specs + manual checklist in `tasks/qa/phase-N.md`.

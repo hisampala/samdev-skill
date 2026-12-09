@@ -40,7 +40,7 @@ if [ "$MODE" = agy ] || [ "$MODE" = all ]; then
     cp "$SRC/SKILL.md" "$SK/"; cp -R "$SRC/references" "$SRC/rules" "$SK/"
     # agy rejects Claude-only frontmatter (model tier names, comma-separated tools) and skips the agent.
     for f in "$SRC/agents"/*.md; do
-      awk 'NR==1{print;next} !done && /^---$/{done=1} !done && /^(model|tools):/{next} {print}' "$f" > "$P/agents/$(basename "$f")"
+      awk 'NR==1{print;next} !done && /^---$/{done=1} !done && /^(model|tools|disallowedTools):/{next} {print}' "$f" > "$P/agents/$(basename "$f")"
     done
     # agy has no path-scoped rules: keep the issue log always on, index the rest for on-demand reads.
     R=".agents/plugins/dev-workflow/skills/dev-workflow/rules"

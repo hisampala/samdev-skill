@@ -4,11 +4,22 @@ Briefs are self-contained: subagents know only what the brief says. Brief = slic
 
 | Agent | Output format defined in |
 |---|---|
+| dev-search | `Answer · Mode · Pointers · Tests · gaps · REMEMBER` |
 | dev-backend / dev-frontend | DONE report (`Status · Goal · Files · AC · Check · Docs made stale`) |
 | dev-qa-lead | QA plan |
 | dev-qa | PASS/FAIL reply + `REPAIR ORDER` |
 | dev-reviewer | `path:line · severity · problem · fix` |
 | dev-devops | deploy report |
+
+## Search brief
+
+```
+Question: <one question — where / what calls / what breaks / how does X flow>
+Known: <names, routes, error text, files already seen>
+Scope: <dirs to stay in | whole repo>
+Need: <pointers only | + tests | + impact list>
+```
+One question per dispatch; several questions → several dispatches in one message.
 
 ## Builder brief (BE or FE)
 
@@ -48,6 +59,7 @@ Quote the owner's ship instruction verbatim + approved sha.
 
 ## Handling replies
 - `BLOCKED` / `NEEDS_CONTRACT_CHANGE` → fix scope or contract, re-dispatch; never let the agent widen scope itself.
+- `dev-search` says `INDEX MISSING` or `absent → rg` → Lead decides whether to index (SocratiCode `codebase_index`, once per project); its pointers are still valid, they were read on disk.
 - `NEW ISSUE` → append to `tasks/issues.md` before anything else; overlaps a pending slice → order its fix first.
 - `REPAIR ORDER` → dispatch to its `owner` at once with the order pasted, rerun only failing tests, max 3 rounds, then escalate to the user.
 - Red only on fresh DB / CI but green locally → test lacks self-sufficiency → route to QA, not the builder.

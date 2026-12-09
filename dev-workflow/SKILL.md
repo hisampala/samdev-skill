@@ -17,8 +17,9 @@ Generic version of a workflow proven on a large production monorepo. Project-spe
 
 ## Before any work: search order
 1. **Project memory** — read `docs/memory/index.md` (or the project's equivalent), open every note touching the task. Notes are pointers, not proof.
-2. **Semantic / recall tools** if the project has them — pointer only.
-3. **Code search** (`rg`, symbol/graph tools) to confirm today's `path:line`.
+2. **Recall** (ruvector `hooks_recall`, English query) if the project has it — pointer only.
+3. **Code search** — SocratiCode index first when it is fresh (`codebase_status` once per session), `rg` for exact names and whenever the index is missing or stale; always confirm today's `path:line` on disk. A stale index is worse than none: it returns code that no longer exists.
+   Broad or cross-module question (where / who calls / what breaks) → dispatch [`dev-search`](agents/dev-search.md) and keep only its pointers. Known file or exact name → look it up directly, no dispatch.
 4. **Issue log** — check open entries in `tasks/issues.md` against what the task touches; overlap that can break it → fix first ([rules/issue-log.md](rules/issue-log.md)).
 5. Long output → filter (e.g. `rtk`), **but read gates raw**: test results, exit codes, security checks are never judged through a summariser.
 
@@ -30,17 +31,19 @@ Main session is **Lead**. Subagents cannot spawn subagents, commit, tick todo, o
 | Lead (main session) | Goal, plan, approval gate, contracts, file-scope split, dispatch, typecheck, review gate, commit, tick | Write feature code in multi-slice phases |
 | Backend builder | Server/API/DB/shared-package code for one slice | Touch UI apps, tests, `tasks/**` |
 | Frontend builder | UI apps + UI package for one slice | Touch server, tests, `tasks/**` |
+| Search | Read-only locator: verified `path:line` pointers via recall + index + `rg` | Edit, fix, design |
 | QA | Plans + writes + runs tests, browser walks, evidence | Edit feature code (returns REPAIR ORDER) |
 | Reviewer | Read-only review of slice diff vs AC + Goal | Edit code |
 | Devops | Deploy — only on owner's explicit word | Deploy on own initiative |
 
-Agent definitions (copy to `.claude/agents/` or `~/.claude/agents/`): [dev-backend](agents/dev-backend.md) · [dev-frontend](agents/dev-frontend.md) · [dev-qa-lead](agents/dev-qa-lead.md) · [dev-qa](agents/dev-qa.md) · [dev-reviewer](agents/dev-reviewer.md) · [dev-devops](agents/dev-devops.md). Project-specific `.claude/agents/` files override these.
+Agent definitions (copy to `.claude/agents/` or `~/.claude/agents/`): [dev-search](agents/dev-search.md) · [dev-backend](agents/dev-backend.md) · [dev-frontend](agents/dev-frontend.md) · [dev-qa-lead](agents/dev-qa-lead.md) · [dev-qa](agents/dev-qa.md) · [dev-reviewer](agents/dev-reviewer.md) · [dev-devops](agents/dev-devops.md). Project-specific `.claude/agents/` files override these.
 
 Path-scoped rules (copy to project `.claude/rules/`, adjust `paths:` globs): [api](rules/api.md) · [database](rules/database.md) · [frontend](rules/frontend.md) · [ui-copy](rules/ui-copy.md) · [testing](rules/testing.md) · [qa-captures](rules/qa-captures.md) · [code-style](rules/code-style.md) · [security](rules/security.md) · [issue-log](rules/issue-log.md) (no `paths:` — always loaded). Git rules live in L3 step 5 (Lead only). Process rules (goal, docs freshness, changelog, memory) live in `references/`.
 
 Builders self-check with **lint on own files only**. Lead runs typecheck **one package at a time** (parallel typecheck can OOM). Brief templates: [references/dispatch-briefs.md](references/dispatch-briefs.md).
 
 ## L1 — Plan (read-only)
+0. Unknown area → one `dev-search` dispatch per open question (parallel, read-only) before slicing; its pointers become each slice's `Files` and `Reference pattern`. Store its `REMEMBER` lines (ruvector `hooks_remember` via MCP, or a `docs/memory` note).
 1. Write the **Goal block** first — rules in [references/goal.md](references/goal.md).
 2. Write three files (templates: [references/plan-templates.md](references/plan-templates.md)):
    - `tasks/plan.md` — `# Plan Phase N — name (planned YYYY-MM-DD)`: Goal, scope/non-goals, assumptions/decisions, risks, slices with `AC-1..n` (**ACs live only here**), owner `BE|FE`, API contract, exact non-overlapping files, deps, verification, flags `schema` / `security`.
@@ -60,7 +63,7 @@ Present a short summary opening with the Goal block, then **STOP**. Proceed only
 
 0. **Contract** (BE+FE in parallel): add request/response schema + types in the shared validation package and a stub route marked `// CONTRACT-STUB(<slice>)` returning 501. Typecheck those two packages green before dispatch.
 1. **Dispatch** builders in one message. Each brief opens with the Goal block **verbatim** + `This slice serves signal #n`, then slice, AC, contract, allowed files, off-limits files, reference pattern, and open issues touching those files (`ISS-n` + one line). Pick model by risk: small/cheap (haiku) for surveys, QA routing, mechanical edits; mid (sonnet) for normal slices/QA; top only for money, stock, security, concurrency, cross-module design. Deploy stays on sonnet or higher.
-   **Token budget**: each subagent re-reads CLAUDE.md, rules and code (~15–40k tokens). Slice of 1 file or a mechanical edit → Lead does it directly, no dispatch. Merge tiny adjacent slices with the same owner into one dispatch. Skip `dev-qa-lead` when the slice has ≤2 ACs — Lead writes the QA plan inline. Reviewer gets the diff range, not whole files.
+   **Token budget**: each subagent re-reads CLAUDE.md, rules and code (~15–40k tokens). Slice of 1 file or a mechanical edit → Lead does it directly, no dispatch. Merge tiny adjacent slices with the same owner into one dispatch. Skip `dev-qa-lead` when the slice has ≤2 ACs — Lead writes the QA plan inline. Reviewer gets the diff range, not whole files. Builders get exact `path:line` from Lead or `dev-search` so they do not search themselves.
 2. **Dev DONE**: read the `Goal: aligned | deviated — why` line first; resolve deviation before anything else. Grep: zero `CONTRACT-STUB(<slice>)` left. `NEW ISSUE` block → Lead writes it to `tasks/issues.md` now. Lead runs lint, then typecheck package by package on a clean tree.
 3. **QA** — [agents/dev-qa.md](agents/dev-qa.md) + rules `testing`, `qa-captures`. Real browser first, minimal unit/DB tests. **FAIL → auto-dispatch fix without asking**: QA logs the defect in `tasks/issues.md` and returns `REPAIR ORDER ISS-n`, Lead sends it to the owner role, reruns only failing tests, max 3 rounds, then escalate.
 4. **Review** after QA PASS: read-only, diff + AC + Goal. Scope no signal needs → revert or log. Guardrail (`must not break`) regression = High. Flagged `security` → run a security checklist. Fix Critical/High before commit; log Medium/Low not fixed now as `ISS-n` in `tasks/issues.md`.

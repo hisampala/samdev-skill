@@ -10,7 +10,7 @@ Lead-driven development workflow for any project: goal-first planning, approval 
 dev-workflow/
   SKILL.md        workflow (Lead)
   references/     goal block, plan templates, dispatch briefs, docs & memory, project setup
-  agents/         dev-backend, dev-frontend, dev-qa-lead, dev-qa, dev-reviewer, dev-devops
+  agents/         dev-search, dev-backend, dev-frontend, dev-qa-lead, dev-qa, dev-reviewer, dev-devops
   rules/          api, database, frontend, ui-copy, testing, qa-captures, code-style, security, issue-log
   scripts/        install.sh
 ```
