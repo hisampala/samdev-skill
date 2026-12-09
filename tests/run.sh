@@ -5,13 +5,19 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHECK="$ROOT/dev-workflow/scripts/check.sh"; CLI="$ROOT/bin/cli.js"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-PASS=0; FAIL=0
+PASS=0; FAIL=0; XFAIL=0
 t() { # t <name> <expected exit> <grep pattern or -> <command...>
   local name="$1" want="$2" pat="$3"; shift 3
   local out code; out=$("$@" 2>&1); code=$?
   if [ "$code" != "$want" ]; then FAIL=$((FAIL+1)); echo "not ok  $name (exit $code, want $want)"; printf '%s\n' "$out" | tail -4 | sed 's/^/        /'
   elif [ "$pat" != "-" ] && ! printf '%s\n' "$out" | grep -qE -- "$pat"; then FAIL=$((FAIL+1)); echo "not ok  $name (output lacks /$pat/)"; printf '%s\n' "$out" | tail -4 | sed 's/^/        /'
   else PASS=$((PASS+1)); echo "ok      $name"; fi
+}
+x() { # known defect, not fixed yet: same arguments as t. Passing here means the defect is gone - turn the line into t.
+  local name="$1" want="$2" pat="$3"; shift 3
+  local out code; out=$("$@" 2>&1); code=$?
+  if [ "$code" = "$want" ] && { [ "$pat" = "-" ] || printf '%s\n' "$out" | grep -qE -- "$pat"; }; then FAIL=$((FAIL+1)); echo "not ok  $name (known defect no longer reproduces: change x to t)"
+  else XFAIL=$((XFAIL+1)); echo "xfail   $name"; fi
 }
 plan() { # plan <dir> [signals] [fe-deps] : a two-slice plan; both slices may list src/shared.ts
   mkdir -p "$1/tasks/qa" "$1/src"
@@ -151,6 +157,88 @@ t "agy: plugin built, no .claude"             1 "-"                      sh -c "
 t "agy: agents carry no Claude-only keys"     1 "-"                      grep -rlE '^(model|tools|disallowedTools):' "$Y/.agents/plugins/dev-workflow/agents"
 if command -v agy >/dev/null 2>&1; then t "agy: plugin validates" 0 "Validation passed" in_dir "$Y" agy plugin validate .agents/plugins/dev-workflow; else echo "skip    agy: plugin validates (agy not installed)"; fi
 
+echo "# regressions from docs/audit.md"
+V="$TMP/reg"; mkdir -p "$V/tasks/qa" "$V/src/sub/deep"; cat > "$V/tasks/plan.md" <<'PLAN'
+# Plan Phase 1 — regress
+
+## Goal
+Things work.
+  1. first signal
+  2. second signal
+- Not this round: x
+- Must not break: y
+
+### 1.0 [BE] API → signal #1
+- **AC-1:** one
+- **AC-2:** two
+- **AC-3:** three
+- **Files (exclusive):** `src/a.js`, `src/sub/*.js`
+- **Deps:** —
+
+### 1.1 [FE] UI → signal #2
+- **AC-1:** form
+- **Files (exclusive):** `src/ui.js`
+- **Deps:** 1.0
+PLAN
+printf '# Issue log\n' > "$V/tasks/issues.md"; printf -- '- [ ] 1.0 x\n- [ ] 1.1 y\n' > "$V/tasks/todo.md"; echo a > "$V/src/a.js"; echo u > "$V/src/ui.js"; repo "$V"
+v1r='{"phase":1,"slices":[{"id":"1.0","verdict":"approve","findings":[]},{"id":"1.1","verdict":"approve","findings":[]}]}'
+ac='{"id":"AC-1","verdict":"pass","proof":"x"}'; sg='"signals":[{"n":1,"verdict":"pass","proof":"x"},{"n":2,"verdict":"pass","proof":"x"}]'
+echo "$v1r" > "$V/tasks/qa/phase-1.review.json"
+echo '{"phase":1,"slices":[null],"signals":[]}' > "$V/tasks/qa/phase-1.result.json"
+x "C1 evidence: validator crash is a failure"        1 "-"  in_dir "$V" bash "$CHECK" evidence
+echo '{"phase":1,"slices":[{"id":"1.0","verdict":"pass","acs":['"$ac"']},{"id":"1.1","verdict":"pass","acs":['"$ac"']}],"signals":[{"n":1,"verdict":"pass","proof":"x"}]}' > "$V/tasks/qa/phase-1.result.json"
+x "C2 evidence: 1 of 3 ACs and 1 of 2 signals fails" 1 "-"  in_dir "$V" bash "$CHECK" evidence
+echo '{"phase":1,"slices":[{"id":"1.0","verdict":"fail","acs":['"$ac"']},{"id":"1.0","verdict":"pass","acs":['"$ac"']},{"id":"1.1","verdict":"pass","acs":['"$ac"']}],'"$sg"'}' > "$V/tasks/qa/phase-1.result.json"
+x "C2 evidence: duplicate slice id fails"            1 "-"  in_dir "$V" bash "$CHECK" evidence
+nw='{"id":"AC-1","verdict":"not_walked","reason":"later"}'
+echo '{"phase":1,"slices":[{"id":"1.0","verdict":"pass","acs":['"$nw"']},{"id":"1.1","verdict":"pass","acs":['"$nw"']}],'"$sg"'}' > "$V/tasks/qa/phase-1.result.json"
+x "H2 evidence: slice with no AC walked fails"       1 "-"  in_dir "$V" bash "$CHECK" evidence
+echo '{"phase":1,"slices":[{"id":"1.0","verdict":"pass","acs":['"$ac"']},{"id":"1.1","verdict":"pass","acs":['"$ac"']}],'"$sg"'}' > "$V/tasks/qa/phase-1.result.json"
+x "H1 evidence: proof text without a run fails"      1 "-"  in_dir "$V" bash "$CHECK" evidence
+echo '{"phase":1,"slices":[{"id":"1.0","verdict":"approve","findings":[{"severity":"High","summary":"auth bypass","issue":"ISS-999"}]},{"id":"1.1","verdict":"approve","findings":[]}]}' > "$V/tasks/qa/phase-1.review.json"
+x "H3 evidence: High finding unknown to issue log"   1 "-"  in_dir "$V" bash "$CHECK" evidence
+echo "$v1r" > "$V/tasks/qa/phase-1.review.json"; echo changed >> "$V/src/a.js"
+x "H4 evidence: code changed after QA is stale"      1 "-"  in_dir "$V" bash "$CHECK" evidence
+x "H5 close: evidence not validated is a failure"    1 "-"  in_dir "$V" env PATH=/usr/bin:/bin bash "$CHECK" close
+(cd "$V" && git checkout -q -- src/a.js && rm -f tasks/qa/*.json)
+echo hack >> "$V/tasks/plan.md"
+x "H6 scope: dev agent edited the plan"              1 "protected file changed: tasks/plan.md" in_dir "$V" bash "$CHECK" scope 1.0
+(cd "$V" && git checkout -q -- tasks/plan.md); mkdir -p "$V/tasks/qa"; echo '{}' > "$V/tasks/qa/phase-1.result.json"
+x "H6 scope: dev agent wrote a QA result"            1 "protected file changed: tasks/qa/" in_dir "$V" bash "$CHECK" scope 1.0
+rm -f "$V/tasks/qa/phase-1.result.json"; echo o > "$V/other.txt"
+x "H7 scope: --allow '*' is refused"                 2 "matches every file" in_dir "$V" bash "$CHECK" scope 1.0 --allow '*'
+rm -f "$V/other.txt"; echo z > "$V/src/sub/deep/z.js"
+x "H8 scope: * does not cross a directory"           1 "outside slice 1.0: src/sub/deep/z.js" in_dir "$V" bash "$CHECK" scope 1.0
+rm -f "$V/src/sub/deep/z.js"; echo s > "$V/src/sub/sp ace.js"
+t "M3 scope: file name with a space matches"         0 "1 changed file"   in_dir "$V" bash "$CHECK" scope 1.0
+x "scope: unknown --base is a failure"               1 "git diff against" in_dir "$V" bash "$CHECK" scope 1.0 --base no-such-ref
+rm -f "$V/src/sub/sp ace.js"
+pl() { sed "$1" "$V/tasks/plan.md" > "$V/p2.md"; }
+pl 's#`src/ui.js`#`src/{a,ui}.js`#; s#Deps:\*\* 1.0#Deps:** —#'
+x "H9 plan: brace entry overlaps an exact file"      1 "two slices"       in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#`src/ui.js`#`src/`#; s#Deps:\*\* 1.0#Deps:** —#'
+x "H9 plan: directory overlaps a file inside it"     1 "two slices"       in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#Deps:\*\* 1.0#Deps:** 1.1#'
+x "H10 plan: slice depends on itself"                1 "depends on itself" in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#Deps:\*\* 1.0#Deps:** 1.7#'
+x "H10 plan: dependency on a missing slice"          1 "not in the plan"  in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#Deps:\*\* —#Deps:** 1.1#'
+x "H10 plan: dependency cycle"                       1 "dependency cycle" in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#^\#\#\# 1.1 #\#\#\# 1.0 #'
+x "H10 plan: duplicate slice id"                     1 "more than once"   in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#`src/a.js`#`../outside.js`#'
+x "M1 plan: path traversal in Files"                 1 "path traversal"   in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#`src/a.js`#`/etc/passwd`#'
+x "M1 plan: absolute path in Files"                  1 "absolute path"    in_dir "$V" bash "$CHECK" plan --plan p2.md
+pl 's#`src/a.js`#`src/{a,b.js`#'
+x "M1 plan: unbalanced brace in Files"               1 "unbalanced"       in_dir "$V" bash "$CHECK" plan --plan p2.md
+K="$TMP/lnk"; mkdir -p "$K/proj" "$K/out"; ln -s "$K/out" "$K/proj/.claude"
+node "$CLI" "$K/proj" --stack none >/dev/null 2>&1
+x "C3 install: nothing written through a linked parent" 0 "^0$"           sh -c "find '$K/out' -type f | wc -l | tr -d ' '"
+K2="$TMP/lnk2"; mkdir -p "$K2/proj/.agents" "$K2/out/dev-workflow"; echo precious > "$K2/out/dev-workflow/keep.txt"; ln -s "$K2/out" "$K2/proj/.agents/plugins"
+bash "$ROOT/dev-workflow/scripts/install.sh" "$K2/proj" --agy --force >/dev/null 2>&1
+x "C4 install: --agy --force deletes nothing outside"  0 "^precious$"      cat "$K2/out/dev-workflow/keep.txt"
+
 echo "# runtime"
 t "node: package requires Node 22+"           0 ">=22"                   node -p "require('$ROOT/package.json').engines.node"
 t "node: CLI refuses an older runtime"        1 "needs Node.js 22"       env SAMDEV_FAKE_NODE=18.19.0 node "$CLI" -v
@@ -158,4 +246,4 @@ t "node: CLI refuses an older runtime"        1 "needs Node.js 22"       env SAM
 echo "# skill files"
 t "lint: skills, agents, rules, links"        0 "0 problem"              node "$ROOT/tests/lint-skills.js"
 
-echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]
+echo; echo "$PASS passed, $FAIL failed, $XFAIL known defect(s)"; [ "$FAIL" -eq 0 ]

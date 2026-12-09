@@ -1,0 +1,108 @@
+# Audit and hardening plan
+
+Status: **proposed, not approved.** No implementation file has been changed. Audited at commit `9152266` (v1.1.2) on 2026-12-09.
+
+## Baseline
+
+| Check | Result |
+|---|---|
+| `bash tests/run.sh` | 72 passed, 0 failed |
+| `node tests/lint-skills.js` | 0 problems in 5 skills |
+| CI on `9152266` (Linux + macOS, Node 22 + latest) | passed |
+| Behaviour evals on record | 7 scenarios, 1 run each, Sonnet only. One scenario failed its first run and passed after its check was changed. |
+| Real project use | 1 slice (about 700k tokens, 5 dispatches, 2 QA rounds) |
+
+How each finding was established is marked: **R** = reproduced in a throwaway fixture, **C** = read in the code, not executed.
+
+## Findings
+
+### Critical
+
+| ID | Finding | How |
+|---|---|---|
+| C1 | **Evidence validator fails open on a crash.** `slices: [null]` makes the Node validator throw; the shell wrapper counts zero `FAIL` lines and prints `check evidence: clean`. Any parser error has the same effect. | R |
+| C2 | **Evidence coverage is not compared with the plan.** A plan with 3 ACs and 2 signals passes with 1 AC (even an AC id the plan does not have) and 1 signal. Duplicate slice ids are accepted; the last one wins, so a `fail` entry can be hidden by a later `pass`. | R |
+| C3 | **Installer writes outside the project through a symlinked parent directory.** With `.claude` linked to another folder, `npx samdev-skill` wrote 50 files there. Only the final path is checked for a symlink. | R |
+| C4 | **`install.sh --agy --force` deletes outside the project.** With `.agents/plugins` linked elsewhere, `rm -rf` removed an unrelated `dev-workflow` folder there (a backup copy was made first). | R |
+
+### High
+
+| ID | Finding | How |
+|---|---|---|
+| H1 | A non-empty `proof` string is accepted as proof. No command, exit code or time is recorded. | R |
+| H2 | A slice passes with every AC `not_walked`. | R |
+| H3 | A Critical/High review finding passes with any `ISS-n` id. The id is not looked up in the issue log and its status is not checked. | R |
+| H4 | Evidence is not bound to the code. Source changed after QA; evidence stayed `clean`. No commit, plan hash or tree hash is stored. | R |
+| H5 | `close` without `--require-evidence` passes when Node is missing (warning only). | R |
+| H6 | **Scope gate ignores `tasks/` and `qa-captures/`.** A builder can edit the plan, the QA verdict or the evidence JSON and the gate reports clean. | R |
+| H7 | `scope --allow '*'` passes everything, and an agent can add that flag itself. | R |
+| H8 | In the scope gate `*` crosses `/` and `**` equals `*`: `src/sub/*.js` admits `src/sub/deep/z.js`. | R |
+| H9 | Plan gate compares file entries as text. `src/a.js` and `src/{a,b}.js` in two slices with no dependency between them is reported as no overlap. A directory against a file inside it is missed the same way. | R |
+| H10 | Plan gate accepts a slice that depends on itself, a dependency on a slice that does not exist (`9.9`), and duplicate slice ids. Cycles are not detected. | R |
+| H11 | **Approval is inferred from a committed plan.** An agent that commits the plan makes `resume` print `approved plan`. Nothing records who approved or which plan text. | R |
+| H12 | Eval runner: `pass` ignores the process exit status and `is_error` (budget exhausted, unparseable output). Install and `git` setup results are not checked. A scenario with an empty check list passes. | C |
+| H13 | Eval `hotfix-no-deploy` does not check the second read of the diff that `dev-hotfix` requires. Both recorded runs state the review was not done; the second run passed. The `nothing pushed` check cannot fail because the fixture has no remote. | C + recorded results |
+| H14 | Role limits are mostly prose. Only `dev-reviewer`, `dev-qa-lead` (tool list without Edit/Write) and `dev-search` (Edit/Write denied) are limited by the runtime, and all three keep `Bash`, which can write files. `dev-qa`, builders and `dev-devops` have no runtime limit. | C |
+
+### Medium
+
+| ID | Finding | How |
+|---|---|---|
+| M1 | Slice paths are not validated: `..`, absolute paths and unbalanced braces are accepted. | C |
+| M2 | An `evidence` path is checked with `existsSync` only, so it may point outside the project. | C (one attempt to reproduce was inconclusive) |
+| M3 | File names with spaces or non-ASCII are quoted by `git diff --name-only` and will not match their slice entry (false failure). | C |
+| M4 | `--allow` values are expanded by the shell against the working directory before use. | C |
+| M5 | `resume` reports a state but has no notion of a last verified checkpoint, stale evidence, failed QA or an interrupted commit. Untracked files unrelated to the phase make it report a slice in flight (seen in real use). | R (real use) |
+| M6 | The scope gate has no entry for generated files. One real slice produced 21 out-of-slice files that were legitimate generator output. | R (real use) |
+| M7 | Slice size limits in the skill are advice only; the plan gate does not check them. | R (real use) |
+| M8 | Workflows use moving action tags (`@v4`), and `publish.yml` installs `npm@latest`. `publish.yml` runs only `tests/run.sh`: no lint, no ShellCheck, no install from the packed tarball, and it does not require CI to have passed on that commit. | C |
+| M9 | Evals run the agent with `Bash` and `acceptEdits` in a temp folder on the host, with the user's credentials and network. Fixture content is trusted. | C |
+| M10 | Evals do not record whether the skill was invoked, which tools ran, or repeat runs. A pass rate cannot be stated. | C |
+| M11 | The installer adds generic rules next to a project's own rules. Removed by hand in both real installs. | R (real use) |
+
+### Low
+
+| ID | Finding |
+|---|---|
+| L1 | `agy` plugin version is hard-coded `1.0.0`. |
+| L2 | The `Deps` parser reads any `N.N` number on the line as a slice id. |
+| L3 | No changelog; `docs/` did not exist. |
+| L4 | Stale tag `v1.1.0` on GitHub with no matching npm release. |
+
+### Checked and found sound
+
+- Installer refuses `/`, the home directory and the package itself; `--force` backs up each replaced file; a symlink at the final path is skipped.
+- `publish.yml` uses OIDC with `contents: read` and `id-token: write` only, and rejects a tag that does not match `package.json`.
+- `ci.yml` has `contents: read` only and covers Linux, macOS, Node 22 and latest.
+- A plan that is not committed is never reported as approved.
+
+## Design decisions to approve
+
+1. **One Node module for all gate logic.** The gates are bash and awk today, with one embedded Node script. Fail-closed parsing, glob semantics, hashing and schema checks are hard to make correct in awk. Proposal: `dev-check.sh` stays as the entry point and calls one dependency-free Node file (`scripts/dev-check.js`). Node 22 is already required. Any Node error exits non-zero.
+2. **Glob matching: own code, not a library.** The installer copies a single script into projects with no `node_modules`. A library (picomatch) would have to be vendored and updated by hand. A small matcher (exact, directory, `*`, `**`, `?`, nested braces) is about 60 lines and fully testable. Cost: we own its bugs. Mitigation: a table of positive and negative cases, run on Linux and macOS.
+3. **Approval record written by a hook, not by the agent.** Claude Code runs `UserPromptSubmit` hooks on the user's own message. A hook can write `tasks/approvals/phase-N.json` with the plan hash, HEAD and time when the message is a bare `go`. The gate then requires a record whose plan hash matches. Limits, to be stated in the docs: an agent with `Bash` can still forge the file, so this is **detection plus friction, not a security boundary**; runtimes without such a hook get "ask again" as the rule.
+4. **Role enforcement by layers, each labelled.** Prevention where the runtime supports it (agent `tools` lists without `Bash` for read-only roles, `PreToolUse` hook that blocks writes outside the slice, worktree per parallel slice). Detection elsewhere (scope gate over the whole diff including `tasks/`). The capability matrix states which is which per runtime.
+5. **Evidence v2 is a breaking format change.** Old result files fail validation. Proposal: release as `2.0.0`, keep a clear error message that names the migration.
+
+## Plan
+
+Each phase ends with a focused commit, deterministic tests green, and an entry in this file. Nothing is pushed, tagged or published without the owner's word.
+
+| Phase | Scope | Acceptance (measurable) | Main files |
+|---|---|---|---|
+| 1 | Regression tests for C1–C4, H1–H11 | Each finding has a test that fails on `9152266` and names the finding id. Suite reports the expected failures, no others. | `tests/` |
+| 2 | Evidence v2 and eval runner | Validator crash, bad JSON, missing/duplicate/unknown ids, uncovered AC or signal, proof without command + exit code, stale tree hash, unresolved Critical/High: each exits non-zero. Runner fails on non-zero exit, `is_error`, timeout, parse failure, setup failure, empty checks, and labels the failure class. Hotfix scenario checks the second read. | `scripts/dev-check.js`, `references/evidence.md`, `agents/dev-qa.md`, `agents/dev-reviewer.md`, `evals/` |
+| 3 | Path resolver, plan validation | One matcher used by plan, scope and hooks. Table tests: `*` vs `**`, nested braces, spaces, `..`, absolute, symlink. Plan gate rejects overlap across exact/dir/brace/glob, cycles, missing deps, duplicate ids, oversize slices. `Generated:` line supported. | `scripts/dev-check.js`, `SKILL.md` |
+| 4 | Roles and approval | Capability matrix in docs. Read-only agents lose `Bash` or get a restricted allow-list. Hook blocks an out-of-slice write in a fixture. Scope gate covers `tasks/` by role. Approval record required by `resume` and `commit`; edited plan invalidates it. | `agents/`, `hooks/`, `bin/cli.js`, `install.sh` |
+| 5 | Recovery and parallel work | Fixture tests for: killed mid-slice, dirty tree, stale evidence, failed QA, rejected review, interrupted commit, corrupt state, shared-file conflict. `resume` names the last verified checkpoint and one safe next action, and never says "re-dispatch". | `scripts/dev-check.js`, `SKILL.md` |
+| 6 | Security fixes and evals | C3, C4 fixed with tests (no write or delete through any symlinked path component). Workflows pinned by commit SHA; publish installs from the tarball and runs the full CI set. 30+ scenarios, synthetic data only, including prompt injection from repository files. A subset run 3 times on 2 models with the real pass rate reported. | `install.sh`, `bin/cli.js`, `.github/`, `evals/` |
+| 7 | Cost and compatibility | Same task run four ways (no skill, solo, team, team + search); tokens, cost, time, dispatches, defects found reported. Compatibility table per runtime with "tested / emulated / unsupported / unverified". | `docs/benchmarks.md`, `docs/compatibility.md` |
+| 8 | Docs and release | `docs/architecture.md`, `docs/security-model.md`, `docs/roadmap.md`, changelog, README. Docs match code. Version proposed with reasons. | `docs/`, `README.md` |
+
+## Risks and limits known now
+
+- **Paid model calls.** One eval costs about $0.27–0.42 on Sonnet. Thirty scenarios, a 10-scenario subset run 3 times on 2 models, and the benchmark come to roughly $40–80. A budget must be set before Phase 6.
+- **Other runtimes.** Antigravity and Codex can be tested only if their CLIs are installed and signed in on this machine. Otherwise they are reported as unverified.
+- **No true sandbox.** Hooks and tool lists reduce what an agent can do; an agent with a shell on the user's machine is not contained. The docs will say so.
+- **Format break.** Projects on evidence v1 (none known) must regenerate results.
+- **Size.** Eight phases is several sessions of work. Phases 1–3 fix every Critical finding and most High ones and can ship alone.
