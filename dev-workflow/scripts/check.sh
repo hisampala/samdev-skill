@@ -30,7 +30,8 @@ fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 ok()   { echo "ok    $*"; }
 warn() { echo "WARN  $*"; }
 STUB_EXCLUDES=(--exclude='*check.sh' --exclude='*.md' --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.claude --exclude-dir=.agents --exclude-dir=tasks --exclude-dir=docs --exclude-dir=dist --exclude-dir=vendor --exclude-dir=.samdev-backup)
-stubs() { grep -rnIF "CONTRACT-STUB(" . "${STUB_EXCLUDES[@]}" 2>/dev/null | cut -c1-160; }
+# Search top-level entries that do not start with a dot: tool state folders (.ruvector, .turbo, .cache ...) are not source.
+stubs() { grep -rnIF "${STUB_EXCLUDES[@]}" -e "CONTRACT-STUB(" -- * 2>/dev/null | cut -c1-160; }
 phase() { [ -n "$PHASE" ] && { echo "$PHASE"; return; }; sed -nE 's/^# Plan Phase ([0-9]+).*/\1/p' "$PLAN" 2>/dev/null | tail -1; }
 slice_ids() { grep -E "^### $1\.[0-9]+" "$PLAN" 2>/dev/null | awk '{print $2}'; }
 slice_files() { # one path per line; `a/{b,c}.go` is expanded, `**` is treated as `*` (which also crosses `/` here)

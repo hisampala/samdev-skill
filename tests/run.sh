@@ -40,6 +40,9 @@ t "plan: shared file with Deps passes"        0 "check plan: clean"      in_dir 
 B="$TMP/e"; plan "$B"; echo '// CONTRACT-STUB(1.0) list' > "$B/src/api.ts"
 t "commit: contract stub fails"               1 "stub left"              in_dir "$B" bash "$CHECK" commit
 t "plan: stub does not fail the plan gate"    0 "-"                      in_dir "$B" bash "$CHECK" plan
+H="$TMP/hid"; mkdir -p "$H/tasks" "$H/.toolstate" "$H/src"; cp "$B/tasks/plan.md" "$H/tasks/plan.md" 2>/dev/null || true
+echo '{"note":"CONTRACT-STUB(1.0) seen"}' > "$H/.toolstate/state.json"; echo 'ok' > "$H/src/a.go"
+t "commit: stub text in a dot folder is ignored" 0 "no CONTRACT-STUB"    in_dir "$H" bash "$CHECK" commit
 B="$TMP/f"; plan "$B"; printf '### ISS-1 · crash on save · High · open\n' >> "$B/tasks/issues.md"
 t "close: open High issue fails"              1 "open Critical/High"     in_dir "$B" bash "$CHECK" close
 t "commit: open High issue only warns"        0 "WARN"                   in_dir "$B" bash "$CHECK" commit
