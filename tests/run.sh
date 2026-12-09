@@ -121,7 +121,7 @@ t "force: skill restored to package copy"     0 "-"                      cmp -s 
 t "force: edited skill kept in backup"        0 "project note"           sh -c "cat '$P'/.samdev-backup/*/.claude/skills/dev-workflow/SKILL.md"
 t "force: local-only file kept in backup"     0 "mine"                   sh -c "cat '$P'/.samdev-backup/*/.claude/skills/dev-workflow/local.md"
 t "force: edited rule kept in backup"         0 "# tuned"                sh -c "cat '$P'/.samdev-backup/*/.claude/rules/api.md"
-t "force: unchanged files are not backed up"  1 "-"                      sh -c "ls '$P'/.samdev-backup/*/.claude/agents 2>/dev/null"
+t "force: unchanged files are not backed up"  1 "-"                      sh -c "test -e '$P'/.samdev-backup/*/.claude/agents"
 L="$TMP/l"; mkdir -p "$L/.claude/skills" "$TMP/elsewhere/dev-debug"; echo keep > "$TMP/elsewhere/dev-debug/SKILL.md"; ln -s "$TMP/elsewhere/dev-debug" "$L/.claude/skills/dev-debug"
 t "safe: symlinked skill is skipped"          0 "skip .*dev-debug .symlink" node "$CLI" "$L" --skills-only --force
 t "safe: symlink target untouched"            0 "^keep$"                 cat "$TMP/elsewhere/dev-debug/SKILL.md"
@@ -137,6 +137,10 @@ Y="$TMP/agy"; mkdir -p "$Y"
 t "agy: plugin built, no .claude"             1 "-"                      sh -c "node '$CLI' '$Y' --agy >/dev/null && test -e '$Y/.claude'"
 t "agy: agents carry no Claude-only keys"     1 "-"                      grep -rlE '^(model|tools|disallowedTools):' "$Y/.agents/plugins/dev-workflow/agents"
 if command -v agy >/dev/null 2>&1; then t "agy: plugin validates" 0 "Validation passed" in_dir "$Y" agy plugin validate .agents/plugins/dev-workflow; else echo "skip    agy: plugin validates (agy not installed)"; fi
+
+echo "# runtime"
+t "node: package requires Node 22+"           0 ">=22"                   node -p "require('$ROOT/package.json').engines.node"
+t "node: CLI refuses an older runtime"        1 "needs Node.js 22"       env SAMDEV_FAKE_NODE=18.19.0 node "$CLI" -v
 
 echo "# skill files"
 t "lint: skills, agents, rules, links"        0 "0 problem"              node "$ROOT/tests/lint-skills.js"

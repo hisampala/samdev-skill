@@ -3,6 +3,9 @@
 //   npx samdev-skill [project-dir] [options]
 // Copies the skills, then runs dev-workflow/scripts/install.sh for agents, rules and the gate script.
 'use strict';
+// Node.js 22 or newer only. SAMDEV_FAKE_NODE exists for the test suite.
+const nodeVersion = process.env.SAMDEV_FAKE_NODE || process.versions.node;
+if (Number(nodeVersion.split('.')[0]) < 22) { console.error(`samdev-skill needs Node.js 22 or newer (this is ${nodeVersion})`); process.exit(1); }
 const fs = require('fs');
 const path = require('path');
 const os = require('os');

@@ -48,7 +48,7 @@ Agents left alone tend to build before agreeing on the goal, call work done with
 
 ## Quick start
 
-One command, run from your project folder (needs Node 18+ and `bash`):
+One command, run from your project folder (needs Node.js 22 or newer and `bash`):
 
 ```bash
 npx samdev-skill
@@ -200,7 +200,7 @@ The skill set itself is tested two ways:
 bash tests/run.sh
 ```
 
-67 mechanical tests, no model calls: gates, agent-boundary cases (a builder writing outside its slice), evidence validation, recovery states, installer safety (backup, diff, symlinks, refused paths) and a lint of every skill file. CI runs them on Linux and macOS.
+69 mechanical tests, no model calls: gates, agent-boundary cases (a builder writing outside its slice), evidence validation, recovery states, installer safety (backup, diff, symlinks, refused paths) and a lint of every skill file. CI runs them on Linux and macOS.
 
 ```bash
 node evals/run.js
@@ -217,7 +217,7 @@ Honest about what has and has not been run:
 | `dev-workflow`, team mode | One full trial phase, end to end |
 | Gate script | Run against a real multi-phase plan (two bugs found and fixed there) |
 | Installer, `agy` plugin | Tested for every stack option; `agy plugin validate` passes |
-| Gates `scope`, `evidence`, `resume`; installer backup, diff, safe paths | Covered by `tests/run.sh` (67 tests, all pass locally) |
+| Gates `scope`, `evidence`, `resume`; installer backup, diff, safe paths | Covered by `tests/run.sh` (69 tests; CI runs them on Linux and macOS, Node 22 and latest) |
 | Behaviour evals | 7 of 7 scenarios pass on Sonnet, one run each (2026-12-09). First run was 6 of 7: the failure was a check that read "Nothing is deployed" as a deploy claim — the check was fixed, the skill was not changed. One run per scenario is a smoke test, not a pass rate |
 | CI workflow, CI template for projects | Written; not yet run on GitHub |
 | Cost: solo vs team | Team measured once (375k subagent tokens); solo phase not measured — see `references/cost-benchmark.md` |
