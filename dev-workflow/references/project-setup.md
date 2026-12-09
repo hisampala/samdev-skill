@@ -67,6 +67,12 @@ Create one file per role with frontmatter `name`, `description`, `model`. Body =
 ## Optional token tools
 `rtk` (shell output filter) and `caveman` (terse replies) are used when present — conditions in [token-tools.md](token-tools.md). Name the raw form of each gate command in `CLAUDE.md` / `AGENTS.md` if a hook rewrites commands (e.g. `rtk proxy bun test`).
 
+## Optional UI craft skills
+Install separately; dev-workflow uses them at fixed points — see [ui-craft.md](ui-craft.md). Neither installed → a short built-in list is used.
+- [`ui-ux-pro-max`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT) — design data and design-system generator; needs `python3`. Claude Code: `/plugin marketplace add nextlevelbuilder/ui-ux-pro-max-skill` then `/plugin install ui-ux-pro-max@ui-ux-pro-max-skill`; other tools: `uipro init --ai <tool>`.
+- [`unslop`](https://github.com/heydamir/unslop) (CC BY 4.0, by Damir Sokolovsky) — audit and redline. Claude Code: `claude plugin install unslop --marketplace heydamir/unslop`; agy: copy `skills/unslop` into `.agents/skills/`.
+Say in `CLAUDE.md` / `AGENTS.md` where the design system lives (UI package, tokens file, or `design-system/<slug>/MASTER.md`) so nobody generates a second one.
+
 ## Tuning per project
 - Machine weak (≤8 GB RAM)? keep "one typecheck / one test run / one browser at a time".
 - No browser tooling? fall back to e2e specs + manual checklist in `tasks/qa/phase-N.md`.

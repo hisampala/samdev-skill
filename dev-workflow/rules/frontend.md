@@ -19,3 +19,5 @@ paths:
 - **Sensitive data**: masked by default; reveal only through the server reveal flow.
 - Never run a production build while the dev server shares its output folder.
 - Load the project's UI/UX skill before building or reviewing a page, form, dialog or table; paste its checklist into the DONE report.
+- **Design source**: `design-system/<slug>/MASTER.md` exists → it is the source for colour, type, spacing, radius (page override first). `ui-ux-pro-max` skill installed → targeted lookups only (`--domain ux` / `--stack <stack>`, ≤3 per slice); never generate or `--persist` a design system inside a slice.
+- **No slop**: before DONE, check the files you touched against the `unslop` skill's `references/signs.md` when that skill is installed (else the short list in the dev-workflow `references/ui-craft.md`). Use it as a do-not-introduce list only — no redesign, nothing outside your files; follow the `Design direction` in the brief; project tokens and glossary win. Redesigning an existing screen is its own planned slice.

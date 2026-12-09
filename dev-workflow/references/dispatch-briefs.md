@@ -34,6 +34,7 @@ Contract: <route, method, request schema, response shape>
 Allowed files: <exact list>
 Off-limits (parallel slices): <files>
 Reference pattern: <path:line of a similar, good implementation>
+Design direction: <five lines verbatim from the plan — FE slices with new/changed screens | n/a>
 Open issues on these files: <ISS-n — one line | none>
 Lint command: <lint> <files>
 ```

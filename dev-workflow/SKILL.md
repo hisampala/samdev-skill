@@ -56,6 +56,7 @@ Solo changes who types, nothing else: Goal block, go gate, contract first, issue
 ## L1 — Plan (read-only)
 0. Unknown area → one `dev-search` dispatch per open question (parallel, read-only) before slicing; its pointers become each slice's `Files` and `Reference pattern`. Store its `REMEMBER` lines (ruvector `hooks_remember` via MCP, or a `docs/memory` note).
 1. Write the **Goal block** first — rules in [references/goal.md](references/goal.md).
+   Phase adds a new screen or is about look and feel → also write `## Design direction` (five lines, from the `unslop` skill's audit + direction steps when installed); it is approved with go and pasted verbatim into FE briefs. No design system in the project → propose one with the `ui-ux-pro-max` skill (query built from the direction), persist it only after go as a foundation slice. Full redesign of an existing screen = its own slice. Roles and limits: [references/ui-craft.md](references/ui-craft.md).
 2. Write three files (templates: [references/plan-templates.md](references/plan-templates.md)):
    - `tasks/plan.md` — `# Plan Phase N — name (planned YYYY-MM-DD)`: Goal, scope/non-goals, assumptions/decisions, risks, slices with `AC-1..n` (**ACs live only here**), owner `BE|FE`, API contract, exact non-overlapping files, deps, verification, flags `schema` / `security`.
    - `tasks/todo.md` — `## Phase N — name` + `- [ ] N.x [BE|FE] … → signal #n` + `- [ ] ✅ Checkpoint N`.
