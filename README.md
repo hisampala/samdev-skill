@@ -208,6 +208,20 @@ node evals/run.js
 
 Behaviour evals: seven scenarios, one or more per skill, run through the headless Claude Code CLI in throwaway projects. Each checks what the agent actually did — files, git state, reply — not what it said. They cost real tokens; results land in `evals/results/`.
 
+## Releasing
+
+Pushing a version tag publishes to npm from GitHub Actions — no token, no local `npm publish`:
+
+```bash
+npm version patch
+```
+
+```bash
+git push --follow-tags
+```
+
+`npm version` (patch, minor or major) bumps `package.json`, commits and creates the tag `vX.Y.Z`. The `publish` workflow then checks the tag matches `package.json`, runs the tests and publishes with npm trusted publishing. A failing test stops the release.
+
 ## Status
 
 Honest about what has and has not been run:
