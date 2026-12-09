@@ -11,7 +11,7 @@ Facts only: every claim points to a commit, an issue, a QA file line or a measur
 - Slices and commits: `git log --oneline <phase start>..HEAD`; fix commits: `git log --oneline --grep 'ISS-'`.
 - Issues of the phase: `rg -n "^### ISS-" tasks/issues.md` (+ archive) — count by severity, by who found it (QA / reviewer / builder / production), open vs fixed.
 - QA: `tasks/qa/phase-N.md` — unticked items, `Not walked` entries, REPAIR ORDER rounds per slice.
-- Cost: subagent tokens and duration from each dispatch result (dispatch count × role); note when Lead did the slice directly.
+- Cost: subagent tokens and duration from each dispatch result (dispatch count × role); note when Lead did the slice directly. Add one row to the project's cost log (dev-workflow `references/cost-benchmark.md`) so solo and team runs can be compared on real numbers.
 - Plan drift: slices added, cut or re-ordered after go; ACs changed after go; Goal changed (should be rare — say why).
 - Gate script, if installed: `scripts/check.sh close`.
 

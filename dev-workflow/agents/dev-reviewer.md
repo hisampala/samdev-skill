@@ -39,5 +39,7 @@ Not-walked states traced: <state → ok | finding above> | none
 Scope creep: <items | none>
 Open issues overlapping this diff: <ISS-n → still safe? | none>
 NEW ISSUE: <issue-log blocks for findings not fixed now | none>
+JSON: {"id":"<slice>","verdict":"approve|changes","findings":[{"severity":"High","issue":"ISS-n","summary":"…","at":"path:line"}]}
 ```
+The `JSON` line repeats the verdict for the gate script; Lead saves it to `tasks/qa/phase-N.review.json` as written. `approve` only with zero unfixed Critical/High.
 Lead fixes Critical/High before commit; Medium/Low not fixed now become `ISS-n` in `tasks/issues.md`.

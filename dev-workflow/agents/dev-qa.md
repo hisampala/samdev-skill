@@ -38,6 +38,9 @@ test: <test file or walk step> · <decisive assertion/line>
 expected: <what AC/goal requires>
 ```
 
+## Structured result (always, PASS or FAIL)
+Write or update `tasks/qa/phase-N.result.json` — one entry per slice walked, one per goal signal. The gate script reads it, so the JSON must say exactly what the prose says: `verdict` is `pass` or `fail` for slices and signals; an AC is `pass` (with `proof`: test path, spec path or walk name), `fail`, or `not_walked` (with `reason`). Never write `pass` for something not run. Shape: `references/evidence.md` in the dev-workflow skill.
+
 ## Reply (short; full AC table goes in tasks/qa/phase-N.md)
 ```
 Result: PASS | FAIL   (PASS needs every goal signal proven; an unreached AC state is listed under Not walked, never counted as passed)

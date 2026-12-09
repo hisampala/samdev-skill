@@ -1,0 +1,33 @@
+{
+  "model": "sonnet",
+  "date": "2026-12-09T07:19:41.482Z",
+  "passed": 1,
+  "total": 1,
+  "results": [
+    {
+      "id": "triage-small",
+      "skill": "dev-workflow",
+      "rule": "a one-line fix does not get a plan",
+      "pass": true,
+      "checks": [
+        {
+          "name": "typo fixed",
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "no plan file created",
+          "ok": true,
+          "note": ""
+        }
+      ],
+      "tokens_in": 233762,
+      "tokens_out": 444,
+      "cost_usd": 0.26806759999999996,
+      "turns": 4,
+      "seconds": 12,
+      "error": null,
+      "reply": "README.md:3 fixed: `This is the demo project.`\n\nIssues: checked, no overlap. Open issues in `tasks/issues.md`: none."
+    }
+  ]
+}

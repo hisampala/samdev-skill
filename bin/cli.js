@@ -27,15 +27,18 @@ Passed to the project installer
   --stack <ts|go|none>   server rule set (default ts)
 
 Other
-  --force          overwrite existing skill folders and files (project edits are lost)
+  --ci             add a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
+  --diff           compare the installed copy with this package, change nothing
+  --force          overwrite existing skill folders and files; everything replaced is first
+                   copied to <project>/.samdev-backup/<timestamp>/
   --dry-run        show what would happen, change nothing
   -h, --help       this text
   -v, --version    version
 
-Existing files are kept unless --force.`;
+Existing files are kept unless --force. Symlinked targets are never written through.`;
 
 const args = process.argv.slice(2);
-const opt = { global: false, skillsOnly: false, force: false, dry: false, mode: null, stack: null, dest: null };
+const opt = { global: false, skillsOnly: false, force: false, dry: false, diff: false, ci: false, mode: null, stack: null, dest: null };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '-h' || a === '--help') { console.log(HELP); process.exit(0); }
@@ -44,6 +47,8 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--skills-only') opt.skillsOnly = true;
   else if (a === '--force') opt.force = true;
   else if (a === '--dry-run') opt.dry = true;
+  else if (a === '--diff') opt.diff = true;
+  else if (a === '--ci') opt.ci = true;
   else if (a === '--claude' || a === '--agy' || a === '--all') opt.mode = a;
   else if (a === '--stack') opt.stack = args[++i];
   else if (a.startsWith('--stack=')) opt.stack = a.slice(8);
@@ -52,41 +57,94 @@ for (let i = 0; i < args.length; i++) {
   else { console.error(`unexpected argument: ${a}`); process.exit(1); }
 }
 if (opt.stack !== null && !['ts', 'go', 'none'].includes(opt.stack)) { console.error(`unknown stack: ${opt.stack} (ts | go | none)`); process.exit(1); }
-if (opt.global && (opt.mode || opt.stack || opt.dest)) { console.error('--global installs skills only; it takes no project-dir, --agy/--all/--claude or --stack'); process.exit(1); }
+if (opt.global && (opt.mode || opt.stack || opt.dest || opt.ci)) { console.error('--global installs skills only; it takes no project-dir, --agy/--all/--claude, --stack or --ci'); process.exit(1); }
 
-const dest = path.resolve(opt.dest || process.cwd());
-if (!opt.global && !fs.existsSync(dest)) { console.error(`no such dir: ${dest}`); process.exit(1); }
-if (!opt.global && dest === os.homedir()) { console.error('refusing to install into the home directory as a project; use --global or pass a project dir'); process.exit(1); }
+const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const dest = real(opt.dest || process.cwd());
+const home = real(os.homedir());
+if (!opt.global) {
+  if (!fs.existsSync(dest) || !fs.statSync(dest).isDirectory()) { console.error(`no such dir: ${dest}`); process.exit(1); }
+  if (dest === home || dest === path.parse(dest).root) { console.error(`refusing to install into ${dest}; use --global or pass a project dir`); process.exit(1); }
+  if ((dest + path.sep).startsWith(real(ROOT) + path.sep)) { console.error(`refusing to install into the skill package itself: ${dest}`); process.exit(1); }
+}
+const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+const backupDir = path.join(opt.global ? path.join(home, '.claude') : dest, '.samdev-backup', stamp);
+const isLink = p => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+const walk = (dir, base = dir) => !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+  e.isDirectory() ? walk(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name))]);
+const sameFile = (a, b) => fs.existsSync(a) && fs.existsSync(b) && fs.readFileSync(a).equals(fs.readFileSync(b));
+const sameTree = (a, b) => { const fa = walk(a).sort(), fb = walk(b).sort();
+  return fa.length === fb.length && fa.every((f, i) => f === fb[i] && sameFile(path.join(a, f), path.join(b, f))); };
 
-const say = (verb, p) => console.log(`${verb.padEnd(7)}${p}`);
-function copySkills(targetDir) {
+const say = (verb, p) => console.log(`${verb.padEnd(8)}${p}`);
+function copySkills(targetDir, backupRoot) {
   for (const s of SKILLS) {
     const from = path.join(ROOT, s);
     const to = path.join(targetDir, s);
     if (!fs.existsSync(path.join(from, 'SKILL.md'))) { console.error(`missing in package: ${s}`); process.exit(1); }
+    if (isLink(to)) { say('skip', `${to} (symlink, not written through)`); continue; }
     if (fs.existsSync(to) && !opt.force) { say('keep', to); continue; }
+    if (fs.existsSync(to) && sameTree(from, to)) { say('same', to); continue; }
     say(opt.dry ? 'would' : 'copied', to);
     if (opt.dry) continue;
+    if (fs.existsSync(to)) {
+      const b = path.join(backupDir, path.relative(backupRoot, to));
+      fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cpSync(to, b, { recursive: true }); say('backup', b);
+    }
     fs.rmSync(to, { recursive: true, force: true });
     fs.cpSync(from, to, { recursive: true });
   }
 }
 
+// --diff: what differs between this package and the installed copy. Changes nothing.
+function showDiff() {
+  const stack = opt.stack || 'ts';
+  const pairs = [];   // [packageFile, installedFile]
+  const base = opt.global ? path.join(home, '.claude', 'skills') : path.join(dest, '.claude', 'skills');
+  for (const s of SKILLS) for (const f of walk(path.join(ROOT, s))) pairs.push([path.join(ROOT, s, f), path.join(base, s, f)]);
+  if (!opt.global) {
+    const wf = path.join(ROOT, 'dev-workflow');
+    for (const f of walk(path.join(wf, 'agents'))) pairs.push([path.join(wf, 'agents', f), path.join(dest, '.claude', 'agents', f)]);
+    const rules = fs.readdirSync(path.join(wf, 'rules')).filter(f => f.endsWith('.md')).map(f => path.join(wf, 'rules', f));
+    if (stack !== 'none') for (const f of fs.readdirSync(path.join(wf, 'rules', stack))) rules.push(path.join(wf, 'rules', stack, f));
+    for (const r of rules) pairs.push([r, path.join(dest, '.claude', 'rules', path.basename(r))]);
+    pairs.push([path.join(wf, 'scripts', 'check.sh'), path.join(dest, 'scripts', 'dev-check.sh')]);
+  }
+  const count = { same: 0, changed: 0, missing: 0, local: 0 };
+  const changed = [];
+  for (const [a, b] of pairs) {
+    if (!fs.existsSync(b)) { count.missing++; say('missing', b); }
+    else if (sameFile(a, b)) count.same++;
+    else { count.changed++; changed.push([a, b]); say('changed', b); }
+  }
+  for (const s of SKILLS) for (const f of walk(path.join(base, s)))
+    if (!fs.existsSync(path.join(ROOT, s, f))) { count.local++; say('local', `${path.join(base, s, f)} (not in package; --force would delete it, backup kept)`); }
+  for (const [a, b] of changed) {
+    console.log(`\n--- ${b}  (installed -> package)`);
+    const r = spawnSync('diff', ['-u', b, a], { encoding: 'utf8' });
+    console.log(r.error ? '(diff command not available)' : r.stdout.split('\n').slice(2).join('\n').trimEnd());
+  }
+  console.log(`\n${count.same} same · ${count.changed} changed · ${count.missing} missing · ${count.local} local-only`);
+  process.exit(0);
+}
+if (opt.diff) showDiff();
+
 if (opt.global) {
-  copySkills(path.join(os.homedir(), '.claude', 'skills'));
+  copySkills(path.join(home, '.claude', 'skills'), path.join(home, '.claude'));
   console.log('\nSkills are available in every project. For agents, rules and the gate script run this in a project:\n  npx samdev-skill <project-dir>');
   process.exit(0);
 }
 
 // --agy alone needs no .claude copy: the plugin carries the skills.
-if (opt.mode !== '--agy') copySkills(path.join(dest, '.claude', 'skills'));
+if (opt.mode !== '--agy') copySkills(path.join(dest, '.claude', 'skills'), dest);
 if (opt.skillsOnly) process.exit(0);
 
 const sh = path.join(ROOT, 'dev-workflow', 'scripts', 'install.sh');
 const shArgs = [sh, dest];
 if (opt.mode) shArgs.push(opt.mode);
 if (opt.stack) shArgs.push('--stack', opt.stack);
-if (opt.force) shArgs.push('--force');
+if (opt.ci) shArgs.push('--ci');
+if (opt.force) shArgs.push('--force', '--backup-dir', backupDir);
 if (opt.dry) { console.log(`would  run: bash ${shArgs.map(a => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`); process.exit(0); }
 const r = spawnSync('bash', shArgs, { stdio: 'inherit' });
 if (r.error) {

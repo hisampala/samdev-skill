@@ -1,30 +1,43 @@
 #!/usr/bin/env bash
 # Install dev-workflow into a project.
-# Usage: install.sh [project-dir] [--claude|--agy|--all] [--stack ts|go|none] [--force]
+# Usage: install.sh [project-dir] [--claude|--agy|--all] [--stack ts|go|none] [--ci] [--force] [--backup-dir <dir>]
 #   --claude (default)  agents + rules -> .claude/        (Claude Code)
 #   --agy               plugin -> .agents/plugins/dev-workflow/  (Antigravity `agy`)
 #   --all               both
 #   --stack ts (default) | go | none   which server rule set (api, database, code-style, testing) to install
-# Existing files are kept unless --force.
+#   --ci                copy a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
+# Existing files are kept unless --force. --force first copies every file it replaces into
+# <project>/.samdev-backup/<timestamp>/ (or --backup-dir). Symlinked targets are never written through.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="$PWD"; MODE="claude"; FORCE=""; STACK="ts"; NEXT=""
+DEST="$PWD"; MODE="claude"; FORCE=""; STACK="ts"; NEXT=""; CI=""; BACKUP=""
 for a in "$@"; do
-  if [ -n "$NEXT" ]; then STACK="$a"; NEXT=""; continue; fi
+  if [ "$NEXT" = stack ]; then STACK="$a"; NEXT=""; continue; fi
+  if [ "$NEXT" = backup ]; then BACKUP="$a"; NEXT=""; continue; fi
   case "$a" in
-    --stack) NEXT=1 ;; --stack=*) STACK="${a#--stack=}" ;;
+    --stack) NEXT=stack ;; --backup-dir) NEXT=backup ;; --ci) CI=1 ;; --stack=*) STACK="${a#--stack=}" ;;
     --claude) MODE="claude" ;; --agy) MODE="agy" ;; --all) MODE="all" ;;
     --force) FORCE=1 ;; -*) echo "unknown flag: $a" >&2; exit 1 ;; *) DEST="$a" ;;
   esac
 done
 [ -d "$DEST" ] || { echo "no such dir: $DEST" >&2; exit 1; }
+DEST="$(cd "$DEST" && pwd -P)"
+[ "$DEST" != "/" ] && [ "$DEST" != "$(cd "$HOME" 2>/dev/null && pwd -P)" ] || { echo "refusing to install into $DEST: pass a project directory" >&2; exit 1; }
+case "$DEST/" in "$(cd "$SRC/.." && pwd -P)"/*) echo "refusing to install into the skill package itself: $DEST" >&2; exit 1 ;; esac
+[ -n "$BACKUP" ] || BACKUP="$DEST/.samdev-backup/$(date +%Y%m%d-%H%M%S)"
 [ "$STACK" = none ] || [ -d "$SRC/rules/$STACK" ] || { echo "unknown stack: $STACK (have: $(cd "$SRC/rules" && ls -d */ | tr -d / | tr '\n' ' ')none)" >&2; exit 1; }
 # Rule files for this install: common ones + the chosen stack, flattened into one folder.
 RULES=("$SRC/rules"/*.md); [ "$STACK" = none ] || RULES+=("$SRC/rules/$STACK"/*.md)
 EXTRA=(); for s in dev-debug dev-hotfix dev-refactor dev-retro; do [ -f "$SRC/../$s/SKILL.md" ] && EXTRA+=("$s"); done
 
+backup() { # backup <existing path>: keep a copy under $BACKUP at the same relative path
+  local rel="${1#"$DEST"/}"; mkdir -p "$BACKUP/$(dirname "$rel")"; cp -R "$1" "$BACKUP/$rel"; echo "backup $BACKUP/$rel"
+}
 put() { # put <src> <dest>
-  if [ -e "$2" ] && [ -z "$FORCE" ]; then echo "keep   $2"; else mkdir -p "$(dirname "$2")"; cp "$1" "$2"; echo "copied $2"; fi
+  if [ -L "$2" ]; then echo "skip   $2 (symlink, not written through)"; return; fi
+  if [ -e "$2" ] && [ -z "$FORCE" ]; then echo "keep   $2"; return; fi
+  if [ -e "$2" ]; then cmp -s "$1" "$2" && { echo "same   $2"; return; }; backup "$2"; fi
+  mkdir -p "$(dirname "$2")"; cp "$1" "$2"; echo "copied $2"
 }
 
 mkdir -p "$DEST/tasks/qa" "$DEST/tasks/archive"
@@ -39,9 +52,11 @@ fi
 
 if [ "$MODE" = agy ] || [ "$MODE" = all ]; then
   P="$DEST/.agents/plugins/dev-workflow"; SK="$P/skills/dev-workflow"
-  if [ -e "$P" ] && [ -z "$FORCE" ]; then
+  if [ -L "$P" ]; then echo "skip   $P (symlink, not written through)"
+  elif [ -e "$P" ] && [ -z "$FORCE" ]; then
     echo "keep   $P (use --force to rebuild)"
   else
+    [ -e "$P" ] && backup "$P"
     rm -rf "$P"; mkdir -p "$SK" "$P/agents" "$P/rules"
     printf '{\n  "name": "dev-workflow",\n  "version": "1.0.0",\n  "description": "Lead-driven development workflow: goal-first plan, approval gate, vertical slices, BE/FE/QA subagents, issue log."\n}\n' > "$P/plugin.json"
     cp "$SRC/SKILL.md" "$SK/"; cp -R "$SRC/references" "$SK/"; mkdir -p "$SK/rules"; cp "${RULES[@]}" "$SK/rules/"
@@ -65,4 +80,10 @@ if [ "$MODE" = agy ] || [ "$MODE" = all ]; then
     echo "built  $P"
   fi
   echo "agy: check with \`agy plugin validate $P\`; project facts go in AGENTS.md (see references/project-setup.md)"
+fi
+
+if [ -n "$CI" ]; then
+  T="$SRC/templates/ci-$STACK.yml"; [ -f "$T" ] || T="$SRC/templates/ci-ts.yml"
+  put "$T" "$DEST/.github/workflows/dev-gates.yml"
+  echo "CI: edit the commands in .github/workflows/dev-gates.yml to match the project, then make the job a required check on the main branch"
 fi

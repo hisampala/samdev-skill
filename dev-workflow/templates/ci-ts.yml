@@ -1,0 +1,31 @@
+# Quality gates that do not depend on trusting an agent's report.
+# Installed by samdev-skill (--ci). Edit the commands to match the project, then make
+# "gates" a required status check on the main branch.
+name: dev-gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # --- project commands: replace with the real ones (pnpm / bun / npm) ---
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # --- dev-workflow mechanical gates ---
+      - name: Plan form, no contract stubs
+        run: |
+          if [ -f tasks/plan.md ]; then bash scripts/dev-check.sh commit; else echo "no tasks/plan.md, skipped"; fi
+      - name: Structured QA and review evidence
+        run: |
+          if ls tasks/qa/phase-*.result.json >/dev/null 2>&1; then bash scripts/dev-check.sh evidence; else echo "no evidence files, skipped"; fi

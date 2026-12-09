@@ -108,7 +108,9 @@ samdev-skill/dev-workflow/scripts/install.sh <project-dir>
 | `--global` | skills only → `~/.claude/skills/` (npx only) |
 | `--skills-only` | copy skills, skip agents, rules and gate script (npx only) |
 | `--dry-run` | print what would happen (npx only) |
-| `--force` | overwrite existing files — project edits to the skill copy are lost |
+| `--ci` | add a GitHub Actions gate workflow → `.github/workflows/dev-gates.yml` |
+| `--diff` | compare the installed copy with the package, print the diffs, change nothing (npx only) |
+| `--force` | overwrite existing files — everything replaced is first copied to `.samdev-backup/<timestamp>/` |
 
 Existing files are kept unless `--force`. The installer also creates `tasks/issues.md` and `scripts/dev-check.sh`.
 
@@ -176,7 +178,35 @@ dev-workflow/
   scripts/        install.sh, check.sh
 dev-debug/  dev-hotfix/  dev-refactor/  dev-retro/     one SKILL.md each
 bin/cli.js  package.json                               the npx installer
+tests/  evals/  .github/workflows/ci.yml               mechanical tests, behaviour evals, CI
 ```
+
+## How it is verified
+
+The workflow does not ask you to trust an agent's "done". Four layers check it with code:
+
+| Layer | What it proves | Run it |
+|---|---|---|
+| **Gate script** | plan form, no contract stubs, no open Critical/High | `scripts/dev-check.sh plan \| commit \| close` |
+| **Agent boundary** | every file a builder changed belongs to its slice | `scripts/dev-check.sh scope <slice>` |
+| **Structured evidence** | QA and review verdicts as JSON — every slice `pass` and `approve`, every pass has proof | `scripts/dev-check.sh evidence` |
+| **CI gates** | lint, typecheck, tests and the gates above on every push | install with `--ci` |
+
+After a lost session or a stuck agent, `scripts/dev-check.sh resume` rebuilds the state from files and git and names the next step — an uncommitted plan is never treated as approved.
+
+The skill set itself is tested two ways:
+
+```bash
+bash tests/run.sh
+```
+
+67 mechanical tests, no model calls: gates, agent-boundary cases (a builder writing outside its slice), evidence validation, recovery states, installer safety (backup, diff, symlinks, refused paths) and a lint of every skill file. CI runs them on Linux and macOS.
+
+```bash
+node evals/run.js
+```
+
+Behaviour evals: seven scenarios, one or more per skill, run through the headless Claude Code CLI in throwaway projects. Each checks what the agent actually did — files, git state, reply — not what it said. They cost real tokens; results land in `evals/results/`.
 
 ## Status
 
@@ -187,6 +217,10 @@ Honest about what has and has not been run:
 | `dev-workflow`, team mode | One full trial phase, end to end |
 | Gate script | Run against a real multi-phase plan (two bugs found and fixed there) |
 | Installer, `agy` plugin | Tested for every stack option; `agy plugin validate` passes |
+| Gates `scope`, `evidence`, `resume`; installer backup, diff, safe paths | Covered by `tests/run.sh` (67 tests, all pass locally) |
+| Behaviour evals | 7 of 7 scenarios pass on Sonnet, one run each (2026-12-09). First run was 6 of 7: the failure was a check that read "Nothing is deployed" as a deploy claim — the check was fixed, the skill was not changed. One run per scenario is a smoke test, not a pass rate |
+| CI workflow, CI template for projects | Written; not yet run on GitHub |
+| Cost: solo vs team | Team measured once (375k subagent tokens); solo phase not measured — see `references/cost-benchmark.md` |
 | Solo mode, `dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`, Go rules | Written, not yet used on real work |
 | A full run under `agy`, a phase with a database, a failing QA round | Not exercised yet |
 | UI craft and token-tool rules | Written from each tool's documentation; not yet run together |

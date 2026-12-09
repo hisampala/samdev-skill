@@ -36,6 +36,7 @@ QA: *.test.*, e2e/**
 <skill-dir>/scripts/install.sh <project-dir>          # Claude Code: agents + rules -> .claude/, creates tasks/issues.md
 <skill-dir>/scripts/install.sh <project-dir> --agy    # Antigravity agy: plugin -> .agents/plugins/dev-workflow/
 <skill-dir>/scripts/install.sh <project-dir> --all    # both; existing files are kept unless --force
+<skill-dir>/scripts/install.sh <project-dir> --ci     # + .github/workflows/dev-gates.yml (lint, typecheck, test, dev-check gates)
 <skill-dir>/scripts/install.sh <project-dir> --stack go   # server rule set: ts (default) | go | none
 ```
 The agy plugin also carries the sibling skills (`dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`) when they sit next to this skill. The installer copies the gate script to `scripts/dev-check.sh` (`plan` | `commit` | `close`); wire `dev-check.sh commit` into a pre-commit hook if the project wants it enforced.
@@ -77,3 +78,11 @@ Say in `CLAUDE.md` / `AGENTS.md` where the design system lives (UI package, toke
 - Machine weak (≤8 GB RAM)? keep "one typecheck / one test run / one browser at a time".
 - No browser tooling? fall back to e2e specs + manual checklist in `tasks/qa/phase-N.md`.
 - Solo small repo? Lead may build slices itself, but keep Goal → plan → go → QA → review → commit order.
+
+## Installer safety
+- Existing files are kept. `--force` overwrites, and first copies every file it replaces to `<project>/.samdev-backup/<timestamp>/` — add `.samdev-backup/` to `.gitignore`.
+- `npx samdev-skill <project-dir> --diff` lists what differs between the installed copy and the package (changed, missing, local-only) and prints the diffs; it changes nothing. Run it before `--force`.
+- The installer refuses the home directory, the filesystem root and the skill package itself, and never writes through a symlinked skill folder.
+
+## CI gates
+`--ci` copies a GitHub Actions workflow to `.github/workflows/dev-gates.yml`. Replace the placeholder commands with the project's lint, typecheck and test commands, then make the `gates` job a required status check on the main branch. From then on a red build blocks the merge no matter what an agent reported.
