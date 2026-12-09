@@ -47,27 +47,29 @@ Agents left alone tend to build before agreeing on the goal, call work done with
 One command, run from your project folder (needs Node 18+ and `bash`):
 
 ```bash
-npx github:hisampala/samdev-skill
+npx samdev-skill
 ```
+
+To run the latest commit on `main` instead of the published release, use `npx github:hisampala/samdev-skill` with the same options.
 
 That copies the five skills into `.claude/skills/`, the agents and rules into `.claude/`, the gate script into `scripts/dev-check.sh`, and creates `tasks/issues.md`. Nothing existing is overwritten.
 
 Common variants:
 
 ```bash
-npx github:hisampala/samdev-skill --global
+npx samdev-skill --global
 ```
 
 ```bash
-npx github:hisampala/samdev-skill --stack go
+npx samdev-skill --stack go
 ```
 
 ```bash
-npx github:hisampala/samdev-skill --agy
+npx samdev-skill --agy
 ```
 
 ```bash
-npx github:hisampala/samdev-skill --dry-run
+npx samdev-skill --dry-run
 ```
 
 `--global` puts the skills in `~/.claude/skills/` for every project (skills only). `--stack go` installs the Go server rules instead of TypeScript. `--agy` builds the Antigravity plugin. `--dry-run` shows what would change.
@@ -189,4 +191,4 @@ Project rules always win: anything in your `CLAUDE.md` / `AGENTS.md` overrides t
 
 ## License
 
-No license file yet — all rights reserved until one is added. The optional tools above keep their own licenses and credits.
+[MIT](LICENSE) © Muhammad Hisam Pala. The optional tools above keep their own licenses and credits.

@@ -2,10 +2,37 @@
   "name": "samdev-skill",
   "version": "1.0.0",
   "description": "Development workflow skills for AI coding agents: dev-workflow, dev-debug, dev-hotfix, dev-refactor, dev-retro (Claude Code and Antigravity agy).",
-  "bin": { "samdev-skill": "bin/cli.js" },
-  "files": ["bin", "dev-workflow", "dev-debug", "dev-hotfix", "dev-refactor", "dev-retro", "README.md"],
-  "engines": { "node": ">=18" },
-  "repository": { "type": "git", "url": "git+https://github.com/hisampala/samdev-skill.git" },
-  "keywords": ["claude-code", "skills", "agents", "antigravity", "workflow"],
-  "license": "UNLICENSED"
+  "bin": {
+    "samdev-skill": "bin/cli.js"
+  },
+  "files": [
+    "bin",
+    "dev-workflow",
+    "dev-debug",
+    "dev-hotfix",
+    "dev-refactor",
+    "dev-retro",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hisampala/samdev-skill.git"
+  },
+  "keywords": [
+    "claude-code",
+    "skills",
+    "agents",
+    "antigravity",
+    "workflow"
+  ],
+  "license": "MIT",
+  "author": "Muhammad Hisam Pala (https://github.com/hisampala)",
+  "homepage": "https://github.com/hisampala/samdev-skill#readme",
+  "bugs": {
+    "url": "https://github.com/hisampala/samdev-skill/issues"
+  }
 }

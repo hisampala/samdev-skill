@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // samdev-skill installer.
-//   npx github:hisampala/samdev-skill [project-dir] [options]
+//   npx samdev-skill [project-dir] [options]
 // Copies the skills, then runs dev-workflow/scripts/install.sh for agents, rules and the gate script.
 'use strict';
 const fs = require('fs');
@@ -13,7 +13,7 @@ const SKILLS = ['dev-workflow', 'dev-debug', 'dev-hotfix', 'dev-refactor', 'dev-
 const HELP = `samdev-skill — install the dev-workflow skills
 
 Usage
-  npx github:hisampala/samdev-skill [project-dir] [options]
+  npx samdev-skill [project-dir] [options]
 
 Where the skills go
   (default)        <project-dir>/.claude/skills/   + agents, rules, gate script in the project
@@ -74,7 +74,7 @@ function copySkills(targetDir) {
 
 if (opt.global) {
   copySkills(path.join(os.homedir(), '.claude', 'skills'));
-  console.log('\nSkills are available in every project. For agents, rules and the gate script run this in a project:\n  npx github:hisampala/samdev-skill <project-dir>');
+  console.log('\nSkills are available in every project. For agents, rules and the gate script run this in a project:\n  npx samdev-skill <project-dir>');
   process.exit(0);
 }
 
