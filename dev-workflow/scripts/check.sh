@@ -33,7 +33,16 @@ STUB_EXCLUDES=(--exclude='*check.sh' --exclude='*.md' --exclude-dir=node_modules
 stubs() { grep -rnIF "CONTRACT-STUB(" . "${STUB_EXCLUDES[@]}" 2>/dev/null | cut -c1-160; }
 phase() { [ -n "$PHASE" ] && { echo "$PHASE"; return; }; sed -nE 's/^# Plan Phase ([0-9]+).*/\1/p' "$PLAN" 2>/dev/null | tail -1; }
 slice_ids() { grep -E "^### $1\.[0-9]+" "$PLAN" 2>/dev/null | awk '{print $2}'; }
-slice_files() { awk -v s="$1" '/^#{1,3} /{on=($1=="###" && $2==s)} on && /\*\*Files/{t=$0; while(match(t,/`[^`]+`/)){print substr(t,RSTART+1,RLENGTH-2); t=substr(t,RSTART+RLENGTH)}}' "$PLAN"; }
+slice_files() { # one path per line; `a/{b,c}.go` is expanded, `**` is treated as `*` (which also crosses `/` here)
+  awk -v s="$1" '
+    function expand(p,   a, b, pre, post, n, parts, k) {
+      a = index(p, "{"); if (!a) { gsub(/\*\*/, "*", p); print p; return }
+      b = index(substr(p, a), "}"); if (!b) { print p; return }
+      pre = substr(p, 1, a-1); post = substr(p, a+b); n = split(substr(p, a+1, b-2), parts, ",")
+      for (k = 1; k <= n; k++) expand(pre parts[k] post)
+    }
+    /^#{1,3} /{on=($1=="###" && $2==s)}
+    on && /\*\*Files/{t=$0; while(match(t,/`[^`]+`/)){expand(substr(t,RSTART+1,RLENGTH-2)); t=substr(t,RSTART+RLENGTH)}}' "$PLAN"; }
 changed_files() { { git diff --name-only "$BASE" 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u; }
 
 # Structured evidence: QA and review results as JSON, so PASS/FAIL is checked by code, not by reading prose.

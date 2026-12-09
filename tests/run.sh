@@ -55,6 +55,16 @@ t "scope: FE slice sees BE files as foreign"  1 "outside slice 1.1: src/api.ts" 
 t "scope: --allow admits a committed base"    0 "check scope: clean"     in_dir "$S" bash "$CHECK" scope 1.1 --allow src/api.ts --allow src/lib/
 echo z > "$S/package.json"
 t "scope: stray root file is caught"          1 "outside slice 1.1: package.json"    in_dir "$S" bash "$CHECK" scope 1.1 --allow src/api.ts --allow src/lib/
+B2="$TMP/br"; mkdir -p "$B2/tasks" "$B2/src/mod/a/deep" "$B2/src/worker"; cat > "$B2/tasks/plan.md" <<'PLAN'
+# Plan Phase 1 — braces
+
+### 1.0 [BE] API → signal #1
+- **Files (exclusive):** `src/worker/{due,worker}.go`, `src/mod/a/**`, `src/gen/*.json`
+PLAN
+repo "$B2"; echo x > "$B2/src/worker/due.go"; echo x > "$B2/src/worker/worker.go"; echo x > "$B2/src/mod/a/deep/x.go"
+t "scope: {a,b} braces and ** are expanded"   0 "3 changed file"         in_dir "$B2" bash "$CHECK" scope 1.0
+echo x > "$B2/src/worker/other.go"
+t "scope: brace list does not admit siblings" 1 "outside slice 1.0: src/worker/other.go" in_dir "$B2" bash "$CHECK" scope 1.0
 t "scope: unknown slice fails"                1 "not found"              in_dir "$S" bash "$CHECK" scope 9.9
 t "scope: slice id is required"               2 "usage"                  in_dir "$S" bash "$CHECK" scope
 
