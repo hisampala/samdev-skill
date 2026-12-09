@@ -36,7 +36,9 @@ QA: *.test.*, e2e/**
 <skill-dir>/scripts/install.sh <project-dir>          # Claude Code: agents + rules -> .claude/, creates tasks/issues.md
 <skill-dir>/scripts/install.sh <project-dir> --agy    # Antigravity agy: plugin -> .agents/plugins/dev-workflow/
 <skill-dir>/scripts/install.sh <project-dir> --all    # both; existing files are kept unless --force
+<skill-dir>/scripts/install.sh <project-dir> --stack go   # server rule set: ts (default) | go | none
 ```
+The agy plugin also carries the sibling skills `dev-debug` and `dev-hotfix` when they sit next to this skill.
 Then adjust `paths:` globs in `.claude/rules/*.md`. For `agy`, put the project facts below in `AGENTS.md` (it does not read `CLAUDE.md` or `.claude/`) and check with `agy plugin validate .agents/plugins/dev-workflow`. Without the rules, agents see none of the project rules.
 
 ## Folder skeleton

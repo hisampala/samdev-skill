@@ -48,7 +48,7 @@ Slice rules: vertical, 1–5 files, ≤3 ACs, files never overlap across uncommi
 - [ ] ✅ Checkpoint N
 ```
 
-Review findings (Medium/Low) are appended as `- [ ] N.x-fix …`. Tick `[x]` only after verification.
+Review findings not fixed now go to `tasks/issues.md` as `ISS-n` (issue-log rule), never into todo. A fix big enough to be a slice gets a normal line `- [ ] N.x [BE|FE] fix ISS-n …`. Tick `[x]` only after verification.
 
 ## tasks/qa/phase-N.md
 

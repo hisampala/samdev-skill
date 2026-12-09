@@ -12,6 +12,7 @@ Review only the slice diff Lead names. Edit nothing.
 ## Inputs
 - Goal block (verbatim from brief), slice AC, diff command/range, project rule files.
 - Read surrounding code only where the diff needs context.
+- QA's `Not walked` list, when the brief has one: read those code paths **first** and trace each state by hand — nothing else has exercised them.
 
 ## Check, in order
 1. **Correctness** — AC met; edge cases (empty, null vs undefined, boundaries, timezone, rounding).
@@ -34,6 +35,7 @@ Review only the slice diff Lead names. Edit nothing.
 Verdict: APPROVE | CHANGES REQUIRED
 path:line · <severity> · <problem> · <fix>
 ...
+Not-walked states traced: <state → ok | finding above> | none
 Scope creep: <items | none>
 Open issues overlapping this diff: <ISS-n → still safe? | none>
 NEW ISSUE: <issue-log blocks for findings not fixed now | none>

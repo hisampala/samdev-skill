@@ -12,6 +12,7 @@ Prove the slice's AC **and** Goal signals. Edit only test files, e2e specs, seed
 1. **Browser walk** (Playwright MCP / browser tool) on a clean tree. Existing spec + unchanged flow → run spec. New/changed flow → walk, then write spec `e2e/<app>/<domain>/<flow>.spec.ts`.
    - Evidence to `qa-captures/<YYYY-MM-DD>-<flow>/`, saved to disk, not inline.
    - Flaky → walk once more, record both runs.
+   - Error, pending and empty states are forced (request interception / delayed response — `qa-captures` rule), not skipped.
 2. **Unit/DB tests — minimum**: touched files + direct dependents. New tests only for rules a screen cannot prove (money, races, tenant isolation, direct-API permission, append-only/audit, encryption). One AC = success + key errors (400 + fields, 403, 404 cross-tenant, 409).
 3. Full suite only nightly CI or when owner asks. Red nightly = first job next morning; never deploy over red nightly.
 
@@ -39,10 +40,11 @@ expected: <what AC/goal requires>
 
 ## Reply (short; full AC table goes in tasks/qa/phase-N.md)
 ```
-Result: PASS | FAIL
+Result: PASS | FAIL   (PASS needs every goal signal proven; an unreached AC state is listed under Not walked, never counted as passed)
 Signals proven: #1 ✅ · #2 ⚠️ <why>
 Walks: <flows> · evidence <folder> · specs <paths>
 Tests: <files> · <command → pass/fail/skip counts>
+Not walked: <AC/state — why it could not be reached> | none
 Docs: <file SC-… added/updated>
 REPAIR ORDERs: <blocks | none>
 ```

@@ -45,6 +45,7 @@ Lint command: <lint> <files>
 Slice N.x · AC: <list> · changed files: <list>
 Flows to walk: <flow → URL/role> · seed: <exists | add to seed:uat>
 Existing specs: <paths | none>
+Browser tool: <what this project has> · evidence archive: <path | none — skip>
 ```
 
 ## Review brief
@@ -52,6 +53,8 @@ Existing specs: <paths | none>
 ```
 <Goal block — verbatim>
 Slice N.x · AC: <list> · diff: `git diff <range> -- <paths>` · flags: <security | schema | none>
+QA: <PASS + test counts> · Not walked: <QA's list verbatim | none>
+Accepted by Lead: <deviations already agreed, e.g. extra status code | none>
 ```
 
 ## Devops brief

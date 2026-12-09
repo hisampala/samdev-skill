@@ -8,8 +8,8 @@ paths:
 # Frontend rules
 
 - **Structure**: feature code in `features/<domain>/`, routes/pages in `app/` (or framework equivalent). UI package = presentational primitives only, no data fetching.
-- **API access**: typed client generated/inferred from the server contract. No raw `fetch` to internal APIs, no `as any`.
-- **Theme**: semantic design tokens only (`text-ink`, `bg-surface`, `bg-brand-*`, `success/warning/danger`…). No raw hex, no ad-hoc palette classes. Follow the project's theme decision (e.g. light only).
+- **API access**: typed client generated/inferred from the server contract; no `as any`. No typed client possible (static page, no build step) → one small fetch wrapper per page that checks status and envelope, and the mirrored contract constants named in one place.
+- **Theme**: semantic design tokens only (`text-ink`, `bg-surface`, `bg-brand-*`, `success/warning/danger`…). No raw hex, no ad-hoc palette classes. Project without a token layer → CSS custom properties declared once at the top, used everywhere. Follow the project's theme decision (e.g. light only).
 - **States**: every data view has loading, empty, error and success states.
 - **Responsive**: works at 375px, no horizontal scroll; tables collapse or scroll inside their own container.
 - **Forms**: realistic example placeholder (never a repeated label) · password fields use the shared password component · client schema = server schema · show server `fields` errors inline · disable submit while pending.
