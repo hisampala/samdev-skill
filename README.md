@@ -44,23 +44,52 @@ Agents left alone tend to build before agreeing on the goal, call work done with
 
 ## Quick start
 
+One command, run from your project folder (needs Node 18+ and `bash`):
+
+```bash
+npx github:hisampala/samdev-skill
+```
+
+That copies the five skills into `.claude/skills/`, the agents and rules into `.claude/`, the gate script into `scripts/dev-check.sh`, and creates `tasks/issues.md`. Nothing existing is overwritten.
+
+Common variants:
+
+```bash
+npx github:hisampala/samdev-skill --global
+```
+
+```bash
+npx github:hisampala/samdev-skill --stack go
+```
+
+```bash
+npx github:hisampala/samdev-skill --agy
+```
+
+```bash
+npx github:hisampala/samdev-skill --dry-run
+```
+
+`--global` puts the skills in `~/.claude/skills/` for every project (skills only). `--stack go` installs the Go server rules instead of TypeScript. `--agy` builds the Antigravity plugin. `--dry-run` shows what would change.
+
+Then paste the `CLAUDE.md` block from [`project-setup.md`](dev-workflow/references/project-setup.md), fill in your commands and folders, and adjust the `paths:` globs in `.claude/rules/*.md`.
+
+<details>
+<summary>Without npx (git clone)</summary>
+
 ```bash
 git clone https://github.com/hisampala/samdev-skill.git
 ```
-
-Make the skills available in every project (Claude Code):
 
 ```bash
 for s in dev-workflow dev-debug dev-hotfix dev-refactor dev-retro; do ln -s "$PWD/samdev-skill/$s" ~/.claude/skills/$s; done
 ```
 
-Install agents, rules and the gate script into one project:
-
 ```bash
 samdev-skill/dev-workflow/scripts/install.sh <project-dir>
 ```
 
-Then paste the `CLAUDE.md` block from [`project-setup.md`](dev-workflow/references/project-setup.md), fill in your commands and folders, and adjust the `paths:` globs in `<project-dir>/.claude/rules/*.md`.
+</details>
 
 ### Installer options
 
@@ -70,7 +99,10 @@ Then paste the `CLAUDE.md` block from [`project-setup.md`](dev-workflow/referenc
 | `--agy` | plugin → `.agents/plugins/dev-workflow/` (all five skills, agents, rules) |
 | `--all` | both |
 | `--stack ts` (default) · `go` · `none` | which server rule set to install |
-| `--force` | overwrite existing files |
+| `--global` | skills only → `~/.claude/skills/` (npx only) |
+| `--skills-only` | copy skills, skip agents, rules and gate script (npx only) |
+| `--dry-run` | print what would happen (npx only) |
+| `--force` | overwrite existing files — project edits to the skill copy are lost |
 
 Existing files are kept unless `--force`. The installer also creates `tasks/issues.md` and `scripts/dev-check.sh`.
 
@@ -137,6 +169,7 @@ dev-workflow/
     ts/  go/      per stack: api, database, code-style, testing
   scripts/        install.sh, check.sh
 dev-debug/  dev-hotfix/  dev-refactor/  dev-retro/     one SKILL.md each
+bin/cli.js  package.json                               the npx installer
 ```
 
 ## Status
