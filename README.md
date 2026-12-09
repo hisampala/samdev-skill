@@ -1,4 +1,8 @@
-# samdev-skill
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hisampala/samdev-skill/main/assets/logo.png" alt="samdev-skill logo" width="160" height="160">
+</p>
+
+<h1 align="center">samdev-skill</h1>
 
 **A development workflow for AI coding agents that plans before it builds, proves before it commits, and never ships without your word.**
 
