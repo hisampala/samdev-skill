@@ -21,13 +21,14 @@ done
 [ "$STACK" = none ] || [ -d "$SRC/rules/$STACK" ] || { echo "unknown stack: $STACK (have: $(cd "$SRC/rules" && ls -d */ | tr -d / | tr '\n' ' ')none)" >&2; exit 1; }
 # Rule files for this install: common ones + the chosen stack, flattened into one folder.
 RULES=("$SRC/rules"/*.md); [ "$STACK" = none ] || RULES+=("$SRC/rules/$STACK"/*.md)
-EXTRA=(); for s in dev-debug dev-hotfix; do [ -f "$SRC/../$s/SKILL.md" ] && EXTRA+=("$s"); done
+EXTRA=(); for s in dev-debug dev-hotfix dev-refactor dev-retro; do [ -f "$SRC/../$s/SKILL.md" ] && EXTRA+=("$s"); done
 
 put() { # put <src> <dest>
   if [ -e "$2" ] && [ -z "$FORCE" ]; then echo "keep   $2"; else mkdir -p "$(dirname "$2")"; cp "$1" "$2"; echo "copied $2"; fi
 }
 
 mkdir -p "$DEST/tasks/qa" "$DEST/tasks/archive"
+put "$SRC/scripts/check.sh" "$DEST/scripts/dev-check.sh"; chmod +x "$DEST/scripts/dev-check.sh" 2>/dev/null || true
 [ -e "$DEST/tasks/issues.md" ] || printf '# Issue log\n\nFormat and rules: issue-log rule (.claude/rules/issue-log.md or the dev-workflow plugin rules)\n' > "$DEST/tasks/issues.md"
 
 if [ "$MODE" = claude ] || [ "$MODE" = all ]; then

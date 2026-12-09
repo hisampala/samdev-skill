@@ -38,7 +38,7 @@ QA: *.test.*, e2e/**
 <skill-dir>/scripts/install.sh <project-dir> --all    # both; existing files are kept unless --force
 <skill-dir>/scripts/install.sh <project-dir> --stack go   # server rule set: ts (default) | go | none
 ```
-The agy plugin also carries the sibling skills `dev-debug` and `dev-hotfix` when they sit next to this skill.
+The agy plugin also carries the sibling skills (`dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`) when they sit next to this skill. The installer copies the gate script to `scripts/dev-check.sh` (`plan` | `commit` | `close`); wire `dev-check.sh commit` into a pre-commit hook if the project wants it enforced.
 Then adjust `paths:` globs in `.claude/rules/*.md`. For `agy`, put the project facts below in `AGENTS.md` (it does not read `CLAUDE.md` or `.claude/`) and check with `agy plugin validate .agents/plugins/dev-workflow`. Without the rules, agents see none of the project rules.
 
 ## Folder skeleton

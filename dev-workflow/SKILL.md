@@ -14,6 +14,7 @@ Generic version of a workflow proven on a large production monorepo. Project-spe
 |---|---|
 | Feature, phase, behaviour change, ≥2 files | Full workflow below (L1 → L2 → L3) |
 | Defect with unknown cause, failing or flaky test | `dev-debug` skill (cause proven before any fix) |
+| Rename / move / restructure many files, behaviour unchanged | `dev-refactor` skill (green at every commit) |
 | Production broken now, urgent | `dev-hotfix` skill (stabilise → smallest fix → owner's word) |
 | One file, wording, known bug, config, data clean-up/seed, deploy run, investigation | Do it directly. No plan/todo entries, no approval gate — issue log still applies. Still ask before destructive or outward-facing steps. Report result. |
 
@@ -30,7 +31,7 @@ Main session is **Lead**. Subagents cannot spawn subagents, commit, tick todo, o
 
 | Role | Does | Never |
 |---|---|---|
-| Lead (main session) | Goal, plan, approval gate, contracts, file-scope split, dispatch, typecheck, review gate, commit, tick | Write feature code in multi-slice phases |
+| Lead (main session) | Goal, plan, approval gate, contracts, file-scope split, dispatch, typecheck, review gate, commit, tick | Write feature code in `team` mode |
 | Backend builder | Server/API/DB/shared-package code for one slice | Touch UI apps, tests, `tasks/**` |
 | Frontend builder | UI apps + UI package for one slice | Touch server, tests, `tasks/**` |
 | Search | Read-only locator: verified `path:line` pointers via recall + index + `rg` | Edit, fix, design |
@@ -43,6 +44,14 @@ Agent definitions (copy to `.claude/agents/` or `~/.claude/agents/`): [dev-searc
 Path-scoped rules (installed flat into the project's `.claude/rules/`, adjust `paths:` globs) — common: [frontend](rules/frontend.md) · [ui-copy](rules/ui-copy.md) · [qa-captures](rules/qa-captures.md) · [security](rules/security.md) · [issue-log](rules/issue-log.md) (no `paths:` — always loaded); per stack `api` · `database` · `code-style` · `testing` in [rules/ts/](rules/ts/) or [rules/go/](rules/go/) (`install.sh --stack ts|go|none`). Other stack → `--stack none` and write those four from the project's own conventions. Git rules live in L3 step 5 (Lead only). Process rules (goal, docs freshness, changelog, memory) live in `references/`.
 
 Builders self-check with **lint on own files only**. Lead runs typecheck **one package at a time** (parallel typecheck can OOM). Brief templates: [references/dispatch-briefs.md](references/dispatch-briefs.md).
+
+## Mode — pick at plan time, write it in the plan header (`Mode: solo | team`)
+A subagent costs ~85–110k tokens before it does much (measured: builder ~85k for one file, QA ~110k, reviewer ~95k); most is start-up, not work.
+| Mode | When | Who does what |
+|---|---|---|
+| **solo** (default for small work) | whole phase under ~300 changed lines, or every slice ≤2 files / ~150 lines, no real parallel gain | Lead builds every slice itself, same order and gates. Then **one** QA dispatch and **one** review dispatch for the phase — never self-QA and self-review both. Phase under ~80 lines with no `security`/`schema` flag → Lead may also write and run the tests; the review dispatch stays. |
+| **team** | ≥2 substantial slices with zero file overlap, or work needing separate BE/FE depth | Builders per slice as below; one QA and one review dispatch may still cover slices that land together. |
+Solo changes who types, nothing else: Goal block, go gate, contract first, issue log, one commit per slice, raw gate output. Lead in solo mode reports the same `Goal: aligned | deviated` line per slice.
 
 ## L1 — Plan (read-only)
 0. Unknown area → one `dev-search` dispatch per open question (parallel, read-only) before slicing; its pointers become each slice's `Files` and `Reference pattern`. Store its `REMEMBER` lines (ruvector `hooks_remember` via MCP, or a `docs/memory` note).
@@ -66,7 +75,7 @@ Present a short summary opening with the Goal block, then **STOP**. Proceed only
 
 0. **Contract** (BE+FE in parallel): add request/response schema + types in the shared validation package and a stub route marked `// CONTRACT-STUB(<slice>)` returning 501. Typecheck those two packages green, then commit plan files + contract as `chore(<area>): plan Phase N and add contract stubs` before dispatch — builders start from a clean tree and slice diffs stay readable.
 1. **Dispatch** builders in one message. Each brief opens with the Goal block **verbatim** + `This slice serves signal #n`, then slice, AC, contract, allowed files, off-limits files, reference pattern, and open issues touching those files (`ISS-n` + one line). Pick model by risk: small/cheap (haiku) for surveys, QA routing, mechanical edits; mid (sonnet) for normal slices/QA; top only for money, stock, security, concurrency, cross-module design. Deploy stays on sonnet or higher.
-   **Token budget**: a subagent costs ~85–110k tokens before it does much (measured: builder ~85k for one file, QA ~110k, reviewer ~95k) — most of it is start-up, not the work. Dispatch only when the work is worth that: slice of ≤2 files / under ~150 changed lines, or a mechanical edit → Lead does it directly. Whole phase under ~300 lines with no parallel gain → Lead builds it, then dispatches **one** QA and **one** reviewer for the phase. Merge tiny adjacent slices with the same owner into one dispatch; one QA dispatch and one review dispatch may cover several slices that land together. Skip `dev-qa-lead` when the slice has ≤2 ACs — Lead writes the QA plan inline. Reviewer gets the diff range, not whole files. Builders get exact `path:line` from Lead or `dev-search` so they do not search themselves.
+   **Token budget**: see Mode below — dispatch only what is worth ~85–110k tokens each. Merge tiny adjacent slices with the same owner into one dispatch. Skip `dev-qa-lead` when the slice has ≤2 ACs — Lead writes the QA plan inline. Reviewer gets the diff range, not whole files. Builders get exact `path:line` from Lead or `dev-search` so they do not search themselves.
 2. **Dev DONE**: read the `Goal: aligned | deviated — why` line first; resolve deviation before anything else. Grep: zero `CONTRACT-STUB(<slice>)` left. `NEW ISSUE` block → Lead writes it to `tasks/issues.md` now. Lead runs lint, then typecheck package by package on a clean tree.
 3. **QA** — [agents/dev-qa.md](agents/dev-qa.md) + rules `testing`, `qa-captures`. Real browser first, minimal unit/DB tests. **FAIL → auto-dispatch fix without asking**: QA logs the defect in `tasks/issues.md` and returns `REPAIR ORDER ISS-n`, Lead sends it to the owner role, reruns only failing tests, max 3 rounds, then escalate. PASS with `Not walked` items: an AC stays `[ ]` in the qa file with the reason; a goal **signal** left unproven is not a PASS.
 4. **Review** after QA PASS: read-only, diff + AC + Goal. Paste QA's `Not walked` list into the review brief — the reviewer reads those code paths first (untested states are where defects hide). Scope no signal needs → revert or log. Guardrail (`must not break`) regression = High. Flagged `security` → run a security checklist. Fix Critical/High before commit; log Medium/Low not fixed now as `ISS-n` in `tasks/issues.md`.
@@ -90,6 +99,9 @@ Present a short summary opening with the Goal block, then **STOP**. Proceed only
 
 ## Context recovery
 Rebuild state from `tasks/todo.md` + `tasks/qa/phase-N.md` ticks, open entries in `tasks/issues.md`, `git log`, `git status`. An approved plan skips L2.
+
+## Mechanical gates
+`scripts/check.sh plan` before presenting the plan (Goal + 2–4 signals, every slice names an existing signal, no file in two slices) · `check.sh commit` before each commit (+ no `CONTRACT-STUB`) · `check.sh close` at phase close (+ no open Critical/High). It checks form only — a clean run is not a review. After close → `dev-retro` skill (one screen, max 3 changes).
 
 ## Reporting
 Show real output. List changed files + verification results. Never assume success.

@@ -6,6 +6,7 @@ Reuse existing files when continuing a phase. Phase number `N` is the same in al
 
 ```md
 # Plan Phase N — <name> (planned YYYY-MM-DD)
+Mode: solo | team — <one-line reason>
 
 ## Goal
 <Goal block — see goal.md>
