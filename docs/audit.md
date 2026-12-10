@@ -30,7 +30,8 @@ Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 appro
 | M4 `--allow` expanded by the shell | fixed (no shell involved) | — |
 | M6 generated files | fixed: `Generated:` line | `M6 …` (2) |
 | M7 slice size | warns; `--strict-size` fails | `M7 …` (2) |
-| M5, M8–M11, L1–L4 | **open** | — |
+| M5 resume has no checkpoint | fixed (phase 5) | `recovery: interrupted work` section (30) |
+| M8–M11, L1–L4 | **open** | — |
 
 Also found while fixing: `scope --base <unknown ref>` reported clean (now fails, tested).
 

@@ -19,6 +19,9 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - New `--hooks` installer option (Claude Code, opt-in). `UserPromptSubmit` records a message that is only `go` / `approve` / `เริ่ม` / `เริ่มงาน` / `ลุย`. `PreToolUse` is a role guard keyed on the subagent type: builders write only inside slices in progress; QA writes tests and QA files; reviewer, search and QA lead are read-only; no agent writes an approval record, the gate script, hook settings or agent files; writes that leave the project through a symlink are refused; git state changes from an agent's shell are refused by pattern.
 - `references/roles.md`: capability matrix, and for each rule whether it is prevented, detected or only instructed, per runtime. Shell rules are pattern matches and are documented as friction, not a boundary.
 
+### Recovery (phase 5)
+- `resume` names the last verified checkpoint and one next action. It maps each changed file to the slice that owns it, and reports separately files of finished slices and files no slice owns (these never make a slice look in flight, and the agent is told to leave them alone). It recognises an interrupted merge, rebase, cherry-pick, revert or stale `index.lock`, an interrupted commit (staged files), a QA fail or block, a reviewer rejection, stale or corrupt evidence, a slice ticked without a passing record, a shared file changed while two slices are pending, a pending dependency, a missing todo file and a plan with no slices. It reads only, and always exits 0.
+
 ### Installer
 - Nothing is written, backed up or deleted through a symlink anywhere in the path below the project. Before, a symlinked `.claude` or `.agents/plugins` let the installer write and `rm -rf` outside the project.
 - Installs `scripts/dev-check.js` next to `scripts/dev-check.sh`.
@@ -31,4 +34,4 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - 72 → 256 mechanical tests. The hooks were also run three times against the real Claude Code CLI (approval from a typed `go`; a denied approval write; a denied `dev-qa` write to feature code). No behaviour eval scenarios were run for this change.
 
 ### Not done yet (see the audit)
-- Deploy approval is still an instruction only. The role guard is Claude Code only. `resume` has no checkpoint logic yet (M5). Workflows are not pinned by commit (M8). No new eval scenarios, no pass-rate measurement, no cost benchmark.
+- Deploy approval is still an instruction only. The role guard is Claude Code only. Parallel slices are not run in separate worktrees by the workflow; `isolation: worktree` on an agent is the documented option. Workflows are not pinned by commit (M8). No new eval scenarios, no pass-rate measurement, no cost benchmark.

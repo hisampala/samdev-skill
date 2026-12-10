@@ -202,6 +202,63 @@ t "resume: all ticked -> close"               0 "run check.sh close"     in_dir 
 echo junk > "$R/src/other.ts"
 t "resume: stray work after last slice"       0 "find its owner"         in_dir "$R" bash "$CHECK" resume
 
+echo "# recovery: interrupted work (audit phase 5)"
+rs() { in_dir "$RC" bash "$CHECK" resume; }
+fresh() { RC="$TMP/rc$1"; rm -rf "$RC"; plan "$RC" 2 "${2:-1.0}" "${3:-}"; mkdir -p "$RC/src/lib" "$RC/src/ui"; echo base > "$RC/src/api.ts"; echo base > "$RC/src/ui/Form.tsx"; repo "$RC"; }
+tick() { (cd "$RC" && sed -i.bak "s/- \[ \] $1/- [x] $1/" tasks/todo.md && rm tasks/todo.md.bak); }
+fresh 1
+t "resume: nothing done -> no checkpoint"            0 "checkpoint none: no slice is finished" rs
+echo wip > "$RC/src/api.ts"
+t "resume: agent killed mid-slice names the slice"   0 "slice 1.0 looks in flight .uncommitted source, QA none, review none" rs
+t "resume: lists the file under its slice"           0 "1.0  src/api.ts"        rs
+echo mine > "$RC/package.json"
+t "resume: reports a file no slice owns"             0 "1 that no slice owns"   rs
+t "resume: tells the agent to leave it alone"        0 "They are not yours: do not edit, stage, revert or delete" rs
+(cd "$RC" && git checkout -q -- src/api.ts)
+t "M5 resume: an unrelated file does not look like a slice in flight" 0 "start slice 1.0 .approved plan, no change inside any slice" rs
+rm "$RC/package.json"; echo wip > "$RC/src/api.ts"
+mkev "$RC" 'q.slices[0].verdict="fail"'
+t "resume: failed QA -> fix those defects only"      0 "slice 1.0 has a QA fail on record.*Do not re-dispatch the whole slice" rs
+mkev "$RC" 'q.slices[0].verdict="blocked"'
+t "resume: blocked QA is reported"                   0 "slice 1.0 has a QA blocked on record" rs
+mkev "$RC" 'r.slices[0].verdict="changes"'
+t "resume: reviewer rejection -> fix the findings"   0 "passed QA and the reviewer asked for changes" rs
+mkev "$RC"
+t "resume: tested and approved -> Lead commits"      0 "slice 1.0 is tested and approved for the current code" rs
+echo later >> "$RC/src/api.ts"
+t "resume: code changed after QA -> stale"           0 "slice 1.0 changed after it was checked.*evidence is stale" rs
+echo '{ broken' > "$RC/tasks/qa/phase-1.result.json"
+t "resume: corrupt evidence is not trusted"          0 "cannot be read as evidence: treat its slices as not verified" rs
+t "resume: corrupt evidence never yields a commit step" 1 "-" sh -c "cd '$RC' && bash '$CHECK' resume | grep -E 'tested and approved|start slice'"
+fresh 2; echo done > "$RC/src/api.ts"; mkev "$RC"; tick 1.0; (cd "$RC" && git add -A && git commit -qm "1.0")
+t "resume: checkpoint is the last verified slice"    0 "checkpoint slice 1.0 .ticked, QA pass and review approve on record" rs
+t "resume: next slice after the checkpoint"          0 "start slice 1.1"         rs
+echo sneaky >> "$RC/src/api.ts"
+t "resume: finished slice changed after its tick"    0 "ticked but its record says QA stale" rs
+(cd "$RC" && git checkout -q -- src/api.ts)
+fresh 3; tick 1.0; mkev "$RC" 'q.slices[0].verdict="fail"'; (cd "$RC" && git add -A && git commit -qm "ticked too early")
+t "resume: ticked with a failed QA is not a checkpoint" 0 "checkpoint none"      rs
+t "resume: ticked with a failed QA is treated as not done" 0 "slice 1.0 is ticked but its record says QA fail" rs
+fresh 4; tick 1.0; (cd "$RC" && git add tasks/todo.md)
+t "resume: interrupted commit is named"              0 "a commit was interrupted: 1 staged file" rs
+fresh 5; echo wip > "$RC/src/api.ts"; touch "$RC/.git/MERGE_HEAD"
+t "resume: interrupted merge stops everything"       0 "next      a merge was interrupted. Stop" rs
+rm "$RC/.git/MERGE_HEAD"; touch "$RC/.git/index.lock"
+t "resume: stale index.lock stops everything"        0 "index.lock left behind. was interrupted. Stop" rs
+rm "$RC/.git/index.lock"
+fresh 6 1.0 ', `src/shared.ts`'; echo both > "$RC/src/shared.ts"
+t "resume: shared file changed with two slices pending" 0 "slices 1.0 and 1.1 both claim a changed file. Stop" rs
+fresh 7; (cd "$RC" && sed -i.bak '/^### 1.0/,/^### 1.1/ s/Deps:\*\* —/Deps:** 1.1/; /^### 1.1/,$ s/Deps:\*\* 1.0/Deps:** —/' tasks/plan.md && rm tasks/plan.md.bak); appr "$RC" >/dev/null
+t "resume: pending slice waits for its dependency"   0 "slice 1.0 waits for 1.1, which is not ticked" rs
+fresh 8; rm "$RC/tasks/todo.md"
+t "resume: missing todo file counts nothing as done" 0 "tasks/todo.md is missing: no slice counts as done" rs
+fresh 9; printf '# Plan Phase 1 — gone\n\nnothing left\n' > "$RC/tasks/plan.md"
+t "resume: plan without slices is not guessed at"    0 "cannot be read as slices: show it to the owner" rs
+fresh 10; echo wip > "$RC/src/api.ts"; echo x >> "$RC/tasks/plan.md.orig"; (cd "$RC" && sed -i.bak 's/AC-1:\*\* list/AC-1:** list, export/' tasks/plan.md && rm tasks/plan.md.bak)
+t "resume: plan edited mid-phase is NOT approved"    0 "changed after the owner approved it: NOT approved" rs
+for n in 1 5 9; do RC="$TMP/rc$n"; t "resume: never fails (fixture $n)" 0 "== dev-workflow state ==" rs; done
+t "resume: changes nothing in the project"           0 "^$" sh -c "cd '$TMP/rc5' && before=\$(git status --porcelain | sort) && bash '$CHECK' resume >/dev/null && after=\$(git status --porcelain | sort) && [ \"\$before\" = \"\$after\" ] && echo"
+
 echo "# installer"
 P="$TMP/p"; mkdir -p "$P"
 t "install: fresh project"                    0 "copied .*dev-check.sh"  node "$CLI" "$P" --stack go --ci
@@ -349,8 +406,7 @@ g() { # g <agent_type or -> <tool> <tool_input json>: prints the deny reason, or
   local a=""; [ "$1" = "-" ] || a="\"agent_type\":\"$1\","; (cd "$RG" && printf '{"hook_event_name":"PreToolUse",%s"tool_name":"%s","tool_input":%s}' "$a" "$2" "$3" | hook); }
 w() { printf '{"file_path":"%s","content":"x"}' "$1"; }; b() { node -e 'console.log(JSON.stringify({command:process.argv[1]}))' "$1"; }
 deny()  { t "guard: $1" 0 "permissionDecision\":\"deny\".*$2" g "$3" "$4" "$5"; }
-allow() { t "guard: $1" 0 "^$" sh -c 'out=$("$@"); printf "%s\n" "$out"' _ g "$2" "$3" "$4"; }
-export -f g hook 2>/dev/null; export RG JS
+allow() { local out; out=$(g "$2" "$3" "$4" 2>&1); t "guard: $1" 0 "^$" printf '%s\n' "$out"; }   # no output = the call is allowed
 deny  "nobody writes an approval record (Lead)"     "approval records" -            Write "$(w tasks/approvals/phase-1.json)"
 deny  "nobody writes an approval record (builder)"  "approval records" dev-backend  Edit  "$(w "$RG/tasks/approvals/phase-1.json")"
 deny  "shell write to approvals is refused"         "approval records" -            Bash  "$(b 'echo {} > tasks/approvals/phase-2.json')"

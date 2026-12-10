@@ -458,35 +458,82 @@ if (MODE === 'scope') {
 if (MODE === 'evidence') { evidence(); finish(); }
 
 if (MODE === 'resume') {
-  // Recovery after a lost session or a stuck agent: rebuild state from files and git, guess nothing.
+  // Recovery after a lost session, a timed-out agent or an interrupted command. Rebuild the state from files and git,
+  // name the last verified checkpoint and ONE safe next action. It reads; it never changes anything and never fails.
+  const say = (k, v) => console.log(k.padEnd(10) + (k.length >= 10 ? ' ' : '') + v);
   console.log('== dev-workflow state ==');
   const text = read(O.plan);
-  if (text === null) { console.log(`plan      none (${O.plan} missing)`); console.log('next      L1: write the plan (Goal block first)'); process.exit(0); }
+  if (text === null) { say('plan', `none (${O.plan} missing)`); say('next', 'L1: write the plan (Goal block first)'); process.exit(0); }
   const plan = parsePlan(text), ph = phaseOf(plan);
-  console.log(`plan      ${O.plan}  phase ${ph || '?'}  ${(text.split('\n').find(l => /^Mode:/.test(l)) || 'Mode: (not set)')}`);
-  const ids = plan.slices.filter(s => s.phase === (ph || '0')).map(s => s.id), todo = read(O.todo) || '';
-  const done = ids.filter(id => new RegExp('^- \\[[xX]\\] ' + id.replace('.', '\\.') + '( |$)', 'm').test(todo)), pend = ids.filter(id => !done.includes(id));
-  console.log(`slices    ${ids.length} total · done: ${done.join(' ') || 'none'} · pending: ${pend.join(' ') || 'none'}`);
-  const next = pend[0]; let src = [];
+  say('plan', `${O.plan}  phase ${ph || '?'}  ${(text.split('\n').find(l => /^Mode:/.test(l)) || 'Mode: (not set)')}`);
+  const slices = plan.slices.filter(s => s.phase === (ph || '0')), ids = slices.map(s => s.id), todoText = read(O.todo);
+  if (!slices.length) { say('state', `corrupt or empty: ${O.plan} has no slices for phase ${ph || '?'}`); say('next', 'the plan cannot be read as slices: show it to the owner; do not guess what was approved.'); process.exit(0); }
+  const todo = todoText || '', ticked = id => new RegExp('^- \\[[xX]\\] ' + id.replace('.', '\\.') + '( |$)', 'm').test(todo);
+  const done = ids.filter(ticked), pend = ids.filter(id => !ticked(id));
+  say('slices', `${ids.length} total · done: ${done.join(' ') || 'none'} · pending: ${pend.join(' ') || 'none'}`);
+  if (todoText === null) say('state', `${O.todo} is missing: no slice counts as done`);
   const ap = ph ? approval(plan, ph) : { state: 'missing', why: 'no phase heading in the plan' }, approved = ap.state === 'valid';
-  console.log(`approval  ${approved ? `owner go recorded ${ap.rec.at} (${ap.rec.source})` : ap.state + ': ' + ap.why}`);
+  say('approval', approved ? `owner go recorded ${ap.rec.at} (${ap.rec.source})` : ap.state + ': ' + ap.why);
+  // git: interrupted operations, staged work, who owns each changed file
+  let gitOp = '', staged = [], owned = new Map(), unowned = [], late = [], dirty = [];
   if (inRepo()) {
-    const dirty = [...new Set([...git(['diff', '--name-only', '-z', O.base]).stdout.split('\0'), ...git(['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0')].filter(Boolean))].sort();
-    src = dirty.filter(f => !/^(tasks\/|qa-captures\/)/.test(f));
-    console.log(`git       ${git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim()} · last: ${git(['log', '-1', '--format=%h %s']).stdout.trim().slice(0, 70)}`);
-    console.log(`changes   ${dirty.length} uncommitted file(s), ${src.length} outside tasks/`);
-    for (const f of src.slice(0, 8)) console.log('            ' + f);
-  } else console.log('git       not a repository');
-  const st = stubs(); console.log(`stubs     ${st.length} CONTRACT-STUB line(s)`); for (const l of st.slice(0, 5)) console.log('            ' + l);
-  for (const f of [`tasks/qa/phase-${ph}.md`, `tasks/qa/phase-${ph}.result.json`, `tasks/qa/phase-${ph}.review.json`]) if (fs.existsSync(f)) console.log(`evidence  ${f}`);
-  const is = issues(); if (is) console.log(`issues    ${is.open} open, ${is.bad.length} Critical/High`);
-  if (ap.state === 'stale') console.log('next      the plan changed after the owner approved it: NOT approved. Show what changed and wait for go again (L2).');
-  else if (!approved) console.log('next      no owner approval record: treat the plan as NOT approved. Show it and wait for go (L2).');
-  else if (src.length && next) console.log(`next      slice ${next} looks in flight (uncommitted source). Run: check.sh scope ${next}, then finish QA and review. Do not re-dispatch the dev agent before reading its diff.`);
-  else if (src.length) console.log('next      uncommitted source with every slice ticked: find its owner before touching it.');
-  else if (st.length) console.log(`next      contract stubs present and tree clean: slice ${next || '?'} is at the contract stage, dispatch its dev agents.`);
-  else if (next) console.log(`next      start slice ${next} (approved plan, clean tree).`);
-  else console.log('next      every slice ticked: run check.sh close, then Phase close.');
+    const gd = git(['rev-parse', '--git-dir']).stdout.trim();
+    for (const [f, name] of [['MERGE_HEAD', 'merge'], ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase or am'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['BISECT_LOG', 'bisect'], ['index.lock', 'git command (index.lock left behind)']])
+      if (fs.existsSync(path.join(gd, f))) { gitOp = name; break; }
+    staged = git(['diff', '--cached', '--name-only', '-z']).stdout.split('\0').filter(Boolean);
+    dirty = [...new Set([...git(['diff', '--name-only', '-z', O.base]).stdout.split('\0'), ...git(['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0')].filter(Boolean))].sort();
+    for (const f of dirty.filter(f => !/^(tasks\/|qa-captures\/)/.test(f))) {
+      const own = slices.filter(s => matches(patternsOf(s), f));
+      if (!own.length) unowned.push(f);
+      else if (own.every(s => ticked(s.id))) late.push(f);
+      else for (const s of own.filter(s => !ticked(s.id))) owned.set(s.id, [...(owned.get(s.id) || []), f]);
+    }
+    say('git', `${git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim()} · last: ${git(['log', '-1', '--format=%h %s']).stdout.trim().slice(0, 70)}`);
+    say('changes', `${dirty.length} uncommitted file(s): ${[...owned.values()].flat().length} in pending slices, ${late.length} in finished slices, ${unowned.length} that no slice owns, ${staged.length} staged`);
+    for (const [id, fl] of owned) for (const f of fl.slice(0, 6)) console.log(`            ${id}  ${f}`);
+    for (const f of late.slice(0, 4)) console.log(`            done  ${f}`);
+    for (const f of unowned.slice(0, 6)) console.log(`            ?     ${f}`);
+    if (gitOp) say('git-op', `${gitOp} in progress`);
+  } else say('git', 'not a repository');
+  const st = stubs(); say('stubs', `${st.length} CONTRACT-STUB line(s)`); for (const l of st.slice(0, 5)) console.log('            ' + l);
+  // evidence per slice, read without judging the phase: what the records say and whether they still match the code
+  const ev = new Map(ids.map(id => [id, { qa: 'none', review: 'none' }])); let corrupt = '';
+  if (ph) { const exp = expected(plan, ph);
+    for (const [kind, f] of [['qa', `tasks/qa/phase-${ph}.result.json`], ['review', `tasks/qa/phase-${ph}.review.json`]]) {
+      const t = read(f); if (t === null) continue; let d; try { d = JSON.parse(t); } catch { corrupt = f; continue; }
+      if (!d || !Array.isArray(d.slices)) { corrupt = f; continue; }
+      say('evidence', f + (d.plan_sha256 !== exp.planHash ? '  (written for another plan text: stale)' : ''));
+      for (const e of d.slices) { const s = e && slices.find(x => x.id === e.id); if (!s) continue;
+        ev.get(s.id)[kind] = d.plan_sha256 !== exp.planHash || e.files_sha256 !== exp.hashOf(s) ? 'stale' : String(e.verdict); } } }
+  if (corrupt) say('state', `${corrupt} cannot be read as evidence: treat its slices as not verified`);
+  const verified = id => ticked(id) && (ev.get(id).qa === 'pass' || ev.get(id).qa === 'none') && (ev.get(id).review === 'approve' || ev.get(id).review === 'none');
+  let cp = ''; for (const id of ids) { if (verified(id)) cp = id; else break; }
+  const unsound = done.filter(id => !verified(id));
+  say('checkpoint', cp ? `slice ${cp} (ticked${ev.get(cp).qa === 'pass' ? ', QA pass and review approve on record for the current code' : ', no structured evidence on record'})` : 'none: no slice is finished');
+  if (unsound.length) say('state', `ticked but not verified: ${unsound.map(id => `${id} (QA ${ev.get(id).qa}, review ${ev.get(id).review})`).join(', ')}`);
+  const is = issues(); if (is) say('issues', `${is.open} open, ${is.bad.length} Critical/High`);
+  // one next action, most blocking first
+  const flight = pend.filter(id => owned.has(id)), next = pend[0], n = v => say('next', v);
+  const blockedBy = id => plan.slices.find(s => s.id === id).deps.filter(d => ids.includes(d) && !ticked(d));
+  if (gitOp) n(`a ${gitOp} was interrupted. Stop: show the owner \`git status\`; finishing or aborting it is their call. Do nothing else first.`);
+  else if (ap.state === 'stale') n('the plan changed after the owner approved it: NOT approved. Show what changed and wait for go again (L2).');
+  else if (!approved) n('no owner approval record: treat the plan as NOT approved. Show it and wait for go (L2).');
+  else if (staged.length && !flight.length && !unowned.length && !late.length) n(`a commit was interrupted: ${staged.length} staged file(s), all under tasks/. Read \`git diff --cached\`, then commit them or unstage them; do not restage blindly.`);
+  else if (flight.length > 1 && flight.some((a, i) => flight.slice(i + 1).some(b => owned.get(a).some(f => owned.get(b).includes(f))))) n(`slices ${flight.join(' and ')} both claim a changed file. Stop: decide with the owner which slice owns it before any agent writes again.`);
+  else if (flight.length) { const id = flight[0], e = ev.get(id), more = flight.length > 1 ? ` (also in flight: ${flight.slice(1).join(', ')})` : '';
+    if (e.qa === 'fail' || e.qa === 'blocked') n(`slice ${id} has a QA ${e.qa} on record${more}. Read tasks/qa/phase-${ph}.md and its ISS entries, then dispatch the fix for those defects only. Do not re-dispatch the whole slice.`);
+    else if (e.qa === 'stale' || e.review === 'stale') n(`slice ${id} changed after it was checked${more}: its evidence is stale. Read the diff, run check.sh scope ${id}, then test it again. Do not re-dispatch the dev agent before reading its diff.`);
+    else if (e.qa === 'pass' && e.review === 'changes') n(`slice ${id} passed QA and the reviewer asked for changes${more}. Fix the listed findings only, then QA and review again.`);
+    else if (e.qa === 'pass' && e.review === 'approve') n(`slice ${id} is tested and approved for the current code${more}. Run check.sh commit, then the Lead commits it and ticks it.`);
+    else n(`slice ${id} looks in flight (uncommitted source, QA ${e.qa}, review ${e.review})${more}. Read its diff, run: check.sh scope ${id}, then finish QA and review. Do not re-dispatch the dev agent before reading its diff.`); }
+  else if (unsound.length) n(`slice ${unsound[0]} is ticked but its record says QA ${ev.get(unsound[0]).qa}, review ${ev.get(unsound[0]).review}. Treat it as not done: test it again before building on it.`);
+  else if (late.length) n(`${late.length} file(s) of a finished slice changed after it was ticked (${late[0]}). Find out who changed it; that slice needs QA again or the change reverted by its author.`);
+  else if (unowned.length && !next) n('uncommitted source with every slice ticked: find its owner before touching it.');
+  else if (st.length) n(`contract stubs present and tree clean: slice ${next || '?'} is at the contract stage, dispatch its dev agents.`);
+  else if (next && blockedBy(next).length) n(`slice ${next} waits for ${blockedBy(next).join(', ')}, which is not ticked. Resolve that first.`);
+  else if (next) n(`start slice ${next} (approved plan, ${unowned.length ? 'no change inside any slice' : 'clean tree'}).`);
+  else n('every slice ticked: run check.sh close, then Phase close.');
+  if (unowned.length && next) say('note', `${unowned.length} changed file(s) belong to no slice (${unowned[0]}${unowned.length > 1 ? ', …' : ''}). They are not yours: do not edit, stage, revert or delete them.`);
   process.exit(0);
 }
 
