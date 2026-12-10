@@ -3,20 +3,24 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:          # publish.yml runs this whole workflow before it publishes
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        node: [22, latest]
+        node: ['22', latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Actions are pinned to a commit. The comment names the release that commit belongs to.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: ${{ matrix.node }}
       - name: Syntax
@@ -24,14 +28,15 @@ jobs:
           bash -n dev-workflow/scripts/check.sh
           bash -n dev-workflow/scripts/install.sh
           bash -n tests/run.sh
+          bash -n tests/pack.sh
           node --check bin/cli.js
           node --check dev-workflow/scripts/check.js
           node --check evals/run.js
           node --check evals/scenarios.js
       - name: ShellCheck
         if: runner.os == 'Linux'
-        run: shellcheck -S error dev-workflow/scripts/check.sh dev-workflow/scripts/install.sh tests/run.sh
-      - name: Mechanical tests (gates, agent boundary, evidence, recovery, installer, skill lint)
+        run: shellcheck -S error dev-workflow/scripts/check.sh dev-workflow/scripts/install.sh tests/run.sh tests/pack.sh
+      - name: Mechanical tests (gates, evidence, paths, approval, role guard, recovery, installer, eval runner, skill lint)
         run: bash tests/run.sh
-      - name: Package contents
-        run: npm pack --dry-run
+      - name: Package (contents, reproducible pack, install and upgrade from the tarball)
+        run: bash tests/pack.sh

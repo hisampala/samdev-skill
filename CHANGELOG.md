@@ -22,6 +22,12 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 ### Recovery (phase 5)
 - `resume` names the last verified checkpoint and one next action. It maps each changed file to the slice that owns it, and reports separately files of finished slices and files no slice owns (these never make a slice look in flight, and the agent is told to leave them alone). It recognises an interrupted merge, rebase, cherry-pick, revert or stale `index.lock`, an interrupted commit (staged files), a QA fail or block, a reviewer rejection, stale or corrupt evidence, a slice ticked without a passing record, a shared file changed while two slices are pending, a pending dependency, a missing todo file and a plan with no slices. It reads only, and always exits 0.
 
+### CI, publish and package (phase 6a)
+- Every GitHub Action, in this repository and in the `--ci` templates, is pinned to a commit with its release named in a comment. Checkout no longer leaves credentials in the workspace.
+- `publish.yml` runs the whole CI matrix on the tagged commit before it publishes, refuses a tag that is not on `main`, pins the npm version it installs, and gives `id-token: write` to the publish job only.
+- New `tests/pack.sh`, run in CI: package contents, a byte-identical second pack, install from the tarball, and upgrade over the last published version with the project's edit kept in the backup.
+- The agy plugin manifest carries the package version instead of a fixed `1.0.0`.
+
 ### Installer
 - Nothing is written, backed up or deleted through a symlink anywhere in the path below the project. Before, a symlinked `.claude` or `.agents/plugins` let the installer write and `rm -rf` outside the project.
 - Installs `scripts/dev-check.js` next to `scripts/dev-check.sh`.

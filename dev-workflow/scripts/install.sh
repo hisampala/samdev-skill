@@ -65,7 +65,8 @@ if [ "$MODE" = agy ] || [ "$MODE" = all ]; then
   else
     [ -e "$P" ] && backup "$P"
     rm -rf "$P"; mkdir -p "$SK" "$P/agents" "$P/rules"
-    printf '{\n  "name": "dev-workflow",\n  "version": "1.0.0",\n  "description": "Lead-driven development workflow: goal-first plan, approval gate, vertical slices, BE/FE/QA subagents, issue log."\n}\n' > "$P/plugin.json"
+    PV="$(sed -nE 's/^[[:space:]]*"version":[[:space:]]*"([0-9][^"]*)".*/\1/p' "$SRC/../package.json" 2>/dev/null | head -1)"
+    printf '{\n  "name": "dev-workflow",\n  "version": "%s",\n  "description": "Lead-driven development workflow: goal-first plan, approval gate, vertical slices, BE/FE/QA subagents, issue log."\n}\n' "${PV:-0.0.0}" > "$P/plugin.json"
     cp "$SRC/SKILL.md" "$SK/"; cp -R "$SRC/references" "$SK/"; mkdir -p "$SK/rules"; cp "${RULES[@]}" "$SK/rules/"
     for s in ${EXTRA[@]+"${EXTRA[@]}"}; do mkdir -p "$P/skills/$s"; cp "$SRC/../$s/SKILL.md" "$P/skills/$s/"; done
     # agy rejects Claude-only frontmatter (model tier names, comma-separated tools) and skips the agent.

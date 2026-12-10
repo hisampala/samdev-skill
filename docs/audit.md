@@ -31,7 +31,9 @@ Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 appro
 | M6 generated files | fixed: `Generated:` line | `M6 …` (2) |
 | M7 slice size | warns; `--strict-size` fails | `M7 …` (2) |
 | M5 resume has no checkpoint | fixed (phase 5) | `recovery: interrupted work` section (30) |
-| M8–M11, L1–L4 | **open** | — |
+| M8 CI and publish supply chain | fixed (phase 6a): actions pinned by commit, publish gated on CI, pinned npm, tarball install and upgrade test | `workflows` section (6), `tests/pack.sh` (33 checks) |
+| L1 agy plugin version fixed at 1.0.0 | fixed | `L1 agy` test |
+| M9–M11, L2–L4 | **open** | — |
 
 Also found while fixing: `scope --base <unknown ref>` reported clean (now fails, tested).
 

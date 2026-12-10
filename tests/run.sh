@@ -292,6 +292,7 @@ t "global: skills only, under fake HOME"      0 "^5$"                    sh -c "
 t "global: rejects project flags"             1 "skills only"            env HOME="$G" node "$CLI" --global --ci
 Y="$TMP/agy"; mkdir -p "$Y"
 t "agy: plugin built, no .claude"             1 "-"                      sh -c "node '$CLI' '$Y' --agy >/dev/null && test -e '$Y/.claude'"
+t "L1 agy: plugin version follows the package"   0 "\"version\": \"$(node -p "require('$ROOT/package.json').version")\"" cat "$Y/.agents/plugins/dev-workflow/plugin.json"
 t "agy: agents carry no Claude-only keys"     1 "-"                      grep -rlE '^(model|tools|disallowedTools):' "$Y/.agents/plugins/dev-workflow/agents"
 if command -v agy >/dev/null 2>&1; then t "agy: plugin validates" 0 "Validation passed" in_dir "$Y" agy plugin validate .agents/plugins/dev-workflow; else echo "skip    agy: plugin validates (agy not installed)"; fi
 
@@ -506,6 +507,14 @@ t "H13 evals: reply that did the second read passes"      0 "-" hot "Second read
 echo "# runtime"
 t "node: package requires Node 22+"           0 ">=22"                   node -p "require('$ROOT/package.json').engines.node"
 t "node: CLI refuses an older runtime"        1 "needs Node.js 22"       env SAMDEV_FAKE_NODE=18.19.0 node "$CLI" -v
+
+echo "# workflows"
+t "M8 workflows: every action is pinned to a commit" 1 "-" sh -c "grep -rhE 'uses: +[^ ./][^ ]*@' '$ROOT/.github/workflows' '$ROOT/dev-workflow/templates' | grep -vE '@[0-9a-f]{40}( |\$)'"
+t "M8 workflows: pinned refs are 40-hex commits"     0 "^[1-9]" sh -c "grep -rhE 'uses: +actions/[a-z-]+@[0-9a-f]{40} ' '$ROOT/.github/workflows' '$ROOT/dev-workflow/templates' | wc -l | tr -d ' '"
+t "M8 publish: runs the CI workflow first"           0 "needs: test"          cat "$ROOT/.github/workflows/publish.yml"
+t "M8 publish: no floating npm version"              1 "-"                    grep -n "npm@latest" "$ROOT/.github/workflows/publish.yml"
+t "M8 publish: id-token only on the publish job"     0 "^1$"                  sh -c "grep -c 'id-token: write' '$ROOT/.github/workflows/publish.yml'"
+t "M8 ci: no write permission"                       1 "-"                    grep -nE '(contents|packages|actions|id-token): *write' "$ROOT/.github/workflows/ci.yml"
 
 echo "# skill files"
 t "lint: skills, agents, rules, links"        0 "0 problem"              node "$ROOT/tests/lint-skills.js"

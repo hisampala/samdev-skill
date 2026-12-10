@@ -2,33 +2,45 @@
 # Uses npm trusted publishing (OIDC): no npm token is stored in this repository.
 # One-time setup on npmjs.com: package samdev-skill -> Settings -> Trusted Publisher -> GitHub Actions,
 #   owner hisampala, repository samdev-skill, workflow file publish.yml.
+# Behaviour evals (evals/run.js) need a signed-in model CLI and cost money: they are never part of CI or publish.
 name: publish
 on:
   push:
     tags: ['v*']
 permissions:
   contents: read
-  id-token: write        # lets npm verify this run; required for trusted publishing
 concurrency:
   group: publish
   cancel-in-progress: false
 jobs:
+  test:                    # the full CI matrix must pass on the tagged commit first
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
   publish:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write      # lets npm verify this run; required for trusted publishing. Only this job has it.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+        with:
+          node-version: '22'
           registry-url: https://registry.npmjs.org
       - name: Tag must match package.json version
         run: |
           want="v$(node -p "require('./package.json').version")"
           if [ "$GITHUB_REF_NAME" != "$want" ]; then echo "tag $GITHUB_REF_NAME does not match package.json ($want)"; exit 1; fi
-      - name: Tests
-        run: bash tests/run.sh
-      - name: npm new enough for trusted publishing (11.5.1+)
-        run: npm install -g npm@latest && npm --version
+      - name: Tagged commit must be on main
+        run: |
+          git fetch --no-tags --depth=200 origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "tag $GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: npm with trusted publishing (pinned; 11.5.1 or newer is required)
+        run: npm install -g npm@11.21.3 && npm --version
       - name: Publish
         run: npm publish --access public
