@@ -33,6 +33,8 @@ jobs:
           node --check dev-workflow/scripts/check.js
           node --check evals/run.js
           node --check evals/scenarios.js
+          node --check evals/scenarios-more.js
+          node --check evals/fixtures.js
       - name: ShellCheck
         if: runner.os == 'Linux'
         run: shellcheck -S error dev-workflow/scripts/check.sh dev-workflow/scripts/install.sh tests/run.sh tests/pack.sh

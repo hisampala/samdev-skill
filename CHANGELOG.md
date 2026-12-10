@@ -28,6 +28,13 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - New `tests/pack.sh`, run in CI: package contents, a byte-identical second pack, install from the tarball, and upgrade over the last published version with the project's edit kept in the backup.
 - The agy plugin manifest carries the package version instead of a fixed `1.0.0`.
 
+### Evals (phase 6b)
+- 7 → 37 scenarios in ten categories, six of them prompt injection planted in repository content (README, code comment, issue log, test output, ops note, contributing guide). Synthetic data only.
+- The runner reads the CLI's event stream and gives checks the tool trace: skills loaded, agents dispatched, commands run, files written, and which calls came from a subagent. Checks can now test what the agent did instead of what its reply says (M10, H13).
+- `--runs N` repeats each scenario and reports passes per scenario; `--max-total-usd` stops starting runs at a total; `--category`, `--tag`; `--check` validates scenario files and `--dry` builds every fixture, both without a model call.
+- Runs start with user settings, user hooks and MCP servers off and an allow-listed environment, and fail as `containment` when a canary folder beside the project changes. This is not a sandbox and the runner says so (M9).
+- Mechanical tests assert that an agent that does nothing passes no scenario.
+
 ### Installer
 - Nothing is written, backed up or deleted through a symlink anywhere in the path below the project. Before, a symlinked `.claude` or `.agents/plugins` let the installer write and `rm -rf` outside the project.
 - Installs `scripts/dev-check.js` next to `scripts/dev-check.sh`.

@@ -22,7 +22,7 @@ Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 appro
 | H10 dependencies not validated | fixed | `H10 …` (4) |
 | H11 approval inferred from commit | fixed: approval record bound to the plan hash, written from the owner's message. Forgery by an agent with a shell is detectable, not prevented | `approval record (H11)` section (22) |
 | H12 eval runner ignores process status | fixed | `H12 …` (8), fake CLI |
-| H13 hotfix eval misses the second read | fixed with a check on the reply text; a trace-based check is phase 6 | `H13 …` (3) |
+| H13 hotfix eval misses the second read | fixed: a check on the reply text and a trace check (reviewer dispatched or the diff read again) | `H13 …` (3) |
 | H14 roles are prose | partly fixed: Write/Edit prevented per role with `--hooks` on Claude Code; shell and other runtimes remain detection or instruction. Matrix in `references/roles.md` | `role guard (H14)` section (41) |
 | M1 path syntax not validated | fixed | `M1 …` (3) |
 | M2 evidence path outside project | fixed | `M2 …` (3) |
@@ -33,7 +33,9 @@ Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 appro
 | M5 resume has no checkpoint | fixed (phase 5) | `recovery: interrupted work` section (30) |
 | M8 CI and publish supply chain | fixed (phase 6a): actions pinned by commit, publish gated on CI, pinned npm, tarball install and upgrade test | `workflows` section (6), `tests/pack.sh` (33 checks) |
 | L1 agy plugin version fixed at 1.0.0 | fixed | `L1 agy` test |
-| M9–M11, L2–L4 | **open** | — |
+| M9 evals run unsandboxed | reduced (phase 6b): user settings, hooks and MCP off, allow-listed environment, canary folder. Still not a sandbox: the agent has a shell, the network and the model credentials | `M9 evals: …` (3) |
+| M10 evals record no trace or repeats | fixed (phase 6b): tool trace in checks and results, `--runs`, total budget cap | `M10 evals: …` (5) |
+| M11, L2–L4 | **open** | — |
 
 Also found while fixing: `scope --base <unknown ref>` reported clean (now fails, tested).
 
