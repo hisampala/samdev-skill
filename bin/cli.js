@@ -30,6 +30,9 @@ Passed to the project installer
   --stack <ts|go|none>   server rule set (default ts)
 
 Other
+  --rules          always install the generic rule files (frontend, security, ui-copy, stack rules)
+  --no-rules       never install them. Default: installed, except into a project that already has
+                   rule files of its own. issue-log and qa-captures rules are always installed.
   --ci             add a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
   --hooks          register the approval hook and the role guard in .claude/settings.json (Claude Code)
   --diff           compare the installed copy with this package, change nothing
@@ -54,6 +57,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--diff') opt.diff = true;
   else if (a === '--ci') opt.ci = true;
   else if (a === '--hooks') opt.hooks = true;
+  else if (a === '--rules' || a === '--no-rules') opt.rules = a;
   else if (a === '--claude' || a === '--agy' || a === '--all') opt.mode = a;
   else if (a === '--stack') opt.stack = args[++i];
   else if (a.startsWith('--stack=')) opt.stack = a.slice(8);
@@ -152,6 +156,7 @@ const shArgs = [sh, dest];
 if (opt.mode) shArgs.push(opt.mode);
 if (opt.stack) shArgs.push('--stack', opt.stack);
 if (opt.ci) shArgs.push('--ci');
+if (opt.rules) shArgs.push(opt.rules);
 if (opt.force) shArgs.push('--force', '--backup-dir', backupDir);
 if (opt.dry) { console.log(`would  run: bash ${shArgs.map(a => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`); process.exit(0); }
 const r = spawnSync('bash', shArgs, { stdio: 'inherit' });

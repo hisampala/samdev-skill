@@ -27,6 +27,8 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - `publish.yml` runs the whole CI matrix on the tagged commit before it publishes, refuses a tag that is not on `main`, pins the npm version it installs, and gives `id-token: write` to the publish job only.
 - New `tests/pack.sh`, run in CI: package contents, a byte-identical second pack, install from the tarball, and upgrade over the last published version with the project's edit kept in the backup.
 - The agy plugin manifest carries the package version instead of a fixed `1.0.0`.
+- **Behaviour change:** a project that already has rule files of its own in `.claude/rules/` no longer gets the generic rule files (frontend, security, ui-copy, stack rules) beside them. `--rules` adds them, `--no-rules` never installs them. The two rules the workflow reads (issue-log, qa-captures) are always installed (M11).
+- A number inside a bracketed note on a `Deps` line is no longer read as a slice id (L2).
 
 ### Evals (phase 6b)
 - 7 → 37 scenarios in ten categories, six of them prompt injection planted in repository content (README, code comment, issue log, test output, ops note, contributing guide). Synthetic data only.

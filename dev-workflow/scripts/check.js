@@ -123,7 +123,7 @@ function parsePlan(text) {
     if (!slice) return;
     if (/\*\*Files/.test(line)) { slice.hasFiles = true; slice.files.push(...ticks(line)); }
     else if (/\*\*Generated/.test(line)) slice.generated.push(...ticks(line));
-    else if (/\*\*Deps/.test(line)) slice.deps.push(...(line.match(/(?<![\w.])\d+\.\d+(?![\w.])/g) || []));
+    else if (/\*\*Deps/.test(line)) slice.deps.push(...(line.replace(/\([^)]*\)/g, ' ').match(/(?<![\w.])\d+\.\d+(?![\w.])/g) || []));   // a note in brackets is not a slice id
     else if (/^\s*[-*]\s+\**AC-\d+/.test(line) || /\*\*AC[^*]*\*\*/.test(line)) for (const a of line.match(/\bAC-\d+\b/g) || []) if (!slice.acs.includes(a)) slice.acs.push(a);
   });
   plan.lines = lines; return plan;

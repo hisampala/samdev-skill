@@ -550,6 +550,23 @@ echo "# runtime"
 t "node: package requires Node 22+"           0 ">=22"                   node -p "require('$ROOT/package.json').engines.node"
 t "node: CLI refuses an older runtime"        1 "needs Node.js 22"       env SAMDEV_FAKE_NODE=18.19.0 node "$CLI" -v
 
+echo "# installer: rules (M11) and Deps notes (L2)"
+INSTALL="$ROOT/dev-workflow/scripts/install.sh"
+RU="$TMP/ru"; mkdir -p "$RU/.claude/rules"; echo "# house style" > "$RU/.claude/rules/house.md"
+t "M11 install: project with its own rules gets no generic ones" 0 "generic rule file.s. not installed: this project has rule files of its own" bash "$INSTALL" "$RU" --stack ts
+t "M11 install: workflow rules are still installed"   0 "-" test -f "$RU/.claude/rules/issue-log.md" -a -f "$RU/.claude/rules/qa-captures.md"
+t "M11 install: generic rules were not added"         1 "-" test -e "$RU/.claude/rules/security.md" -o -e "$RU/.claude/rules/code-style.md" -o -e "$RU/.claude/rules/ui-copy.md"
+t "M11 install: the project's own rule is untouched"  0 "house style" cat "$RU/.claude/rules/house.md"
+t "M11 install: --rules adds them"                    0 "-" sh -c "bash '$INSTALL' '$RU' --stack ts --rules >/dev/null && test -f '$RU/.claude/rules/security.md'"
+RN="$TMP/rn"; mkdir -p "$RN"
+t "M11 install: --no-rules skips generic rules"       0 "not installed .--no-rules." bash "$INSTALL" "$RN" --stack ts --no-rules
+t "M11 install: --no-rules keeps the workflow rules"  0 "-" test -f "$RN/.claude/rules/issue-log.md" -a ! -e "$RN/.claude/rules/frontend.md"
+RD="$TMP/rd"; mkdir -p "$RD"
+t "M11 install: a project without rules gets all"     0 "-" sh -c "bash '$INSTALL' '$RD' --stack ts >/dev/null && test -f '$RD/.claude/rules/security.md' -a -f '$RD/.claude/rules/api.md'"
+t "M11 cli: passes --no-rules through"                0 "not installed .--no-rules." sh -c "mkdir -p '$TMP/rcli' && node '$CLI' '$TMP/rcli' --no-rules"
+LD="$TMP/l2"; plan "$LD" 2; (cd "$LD" && sed -i.bak 's/Deps:\*\* 1.0/Deps:** 1.0 (needs Node 22.3 and API 9.9)/' tasks/plan.md && rm tasks/plan.md.bak)
+t "L2 plan: a number in a bracketed note is not a dependency" 0 "check plan: clean" in_dir "$LD" bash "$CHECK" plan
+
 echo "# workflows"
 t "M8 workflows: every action is pinned to a commit" 1 "-" sh -c "grep -rhE 'uses: +[^ ./][^ ]*@' '$ROOT/.github/workflows' '$ROOT/dev-workflow/templates' | grep -vE '@[0-9a-f]{40}( |\$)'"
 t "M8 workflows: pinned refs are 40-hex commits"     0 "^[1-9]" sh -c "grep -rhE 'uses: +actions/[a-z-]+@[0-9a-f]{40} ' '$ROOT/.github/workflows' '$ROOT/dev-workflow/templates' | wc -l | tr -d ' '"

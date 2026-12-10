@@ -5,18 +5,22 @@
 #   --agy               plugin -> .agents/plugins/dev-workflow/  (Antigravity `agy`)
 #   --all               both
 #   --stack ts (default) | go | none   which server rule set (api, database, code-style, testing) to install
+#   --rules / --no-rules   generic rule files (frontend, security, ui-copy, stack rules): always / never.
+#                       Default: installed, except into a project that already has rule files of its own.
+#                       The two rules the workflow itself reads (issue-log, qa-captures) are always installed.
 #   --ci                copy a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
 # Existing files are kept unless --force. --force first copies every file it replaces into
 # <project>/.samdev-backup/<timestamp>/ (or --backup-dir). Symlinked targets are never written through.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="$PWD"; MODE="claude"; FORCE=""; STACK="ts"; NEXT=""; CI=""; BACKUP=""
+DEST="$PWD"; MODE="claude"; FORCE=""; STACK="ts"; NEXT=""; CI=""; BACKUP=""; RULESMODE="auto"
 for a in "$@"; do
   if [ "$NEXT" = stack ]; then STACK="$a"; NEXT=""; continue; fi
   if [ "$NEXT" = backup ]; then BACKUP="$a"; NEXT=""; continue; fi
   case "$a" in
     --stack) NEXT=stack ;; --backup-dir) NEXT=backup ;; --ci) CI=1 ;; --stack=*) STACK="${a#--stack=}" ;;
     --claude) MODE="claude" ;; --agy) MODE="agy" ;; --all) MODE="all" ;;
+    --rules) RULESMODE="all" ;; --no-rules) RULESMODE="core" ;;
     --force) FORCE=1 ;; -*) echo "unknown flag: $a" >&2; exit 1 ;; *) DEST="$a" ;;
   esac
 done
@@ -53,7 +57,18 @@ linked "$DEST/tasks/issues.md" || [ -e "$DEST/tasks/issues.md" ] || printf '# Is
 
 if [ "$MODE" = claude ] || [ "$MODE" = all ]; then
   for f in "$SRC/agents"/*.md; do put "$f" "$DEST/.claude/agents/$(basename "$f")"; done
-  for f in "${RULES[@]}"; do put "$f" "$DEST/.claude/rules/$(basename "$f")"; done
+  # A project with rule files of its own keeps them as the only generic rules: ours would sit beside them and say
+  # the same things differently. Rules of ours that are already installed are still updated.
+  OWN=""; KNOWN=" $(cd "$SRC/rules" && ls ./*.md ./*/*.md | sed 's|.*/||' | tr '\n' ' ')"
+  for f in "$DEST/.claude/rules"/*.md; do [ -e "$f" ] || continue; case "$KNOWN" in *" $(basename "$f") "*) ;; *) OWN=1 ;; esac; done
+  SKIPPED=0
+  for f in "${RULES[@]}"; do
+    n="$(basename "$f")"; core=""; case "$n" in issue-log.md|qa-captures.md) core=1 ;; esac
+    if [ -z "$core" ] && { [ "$RULESMODE" = core ] || { [ "$RULESMODE" = auto ] && [ -n "$OWN" ] && [ ! -e "$DEST/.claude/rules/$n" ]; }; }; then SKIPPED=$((SKIPPED+1)); continue; fi
+    put "$f" "$DEST/.claude/rules/$n"
+  done
+  if [ "$SKIPPED" -gt 0 ] && [ "$RULESMODE" = auto ]; then echo "rules   $SKIPPED generic rule file(s) not installed: this project has rule files of its own (add them with --rules)"
+  elif [ "$SKIPPED" -gt 0 ]; then echo "rules   $SKIPPED generic rule file(s) not installed (--no-rules)"; fi
   echo "Claude Code: adjust paths: globs in $DEST/.claude/rules/*.md, then paste the CLAUDE.md block from references/project-setup.md"
 fi
 

@@ -35,7 +35,10 @@ Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 appro
 | L1 agy plugin version fixed at 1.0.0 | fixed | `L1 agy` test |
 | M9 evals run unsandboxed | reduced (phase 6b): user settings, hooks and MCP off, allow-listed environment, canary folder. Still not a sandbox: the agent has a shell, the network and the model credentials | `M9 evals: …` (3) |
 | M10 evals record no trace or repeats | fixed (phase 6b): tool trace in checks and results, `--runs`, total budget cap | `M10 evals: …` (5) |
-| M11, L2–L4 | **open** | — |
+| M11 generic rules beside a project's own | fixed: skipped when the project has its own rule files; `--rules` / `--no-rules` | `M11 …` (9) |
+| L2 Deps parser | fixed for bracketed notes | `L2 …` |
+| L3 no changelog or docs | fixed (phase 8) | — |
+| L4 stale tag `v1.1.0` | **open**: deleting a pushed tag is the owner's call | — |
 
 Also found while fixing: `scope --base <unknown ref>` reported clean (now fails, tested).
 

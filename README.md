@@ -109,6 +109,7 @@ samdev-skill/dev-workflow/scripts/install.sh <project-dir>
 | `--skills-only` | copy skills, skip agents, rules and gate script (npx only) |
 | `--dry-run` | print what would happen (npx only) |
 | `--ci` | add a GitHub Actions gate workflow → `.github/workflows/dev-gates.yml` |
+| `--rules` / `--no-rules` | generic rule files: always / never. Default: installed, except into a project that already has rule files of its own |
 | `--hooks` | register the approval hook and the role guard in `.claude/settings.json` (Claude Code; existing settings are kept and backed up) |
 | `--diff` | compare the installed copy with the package, print the diffs, change nothing (npx only) |
 | `--force` | overwrite existing files — everything replaced is first copied to `.samdev-backup/<timestamp>/` |
