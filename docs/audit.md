@@ -1,6 +1,6 @@
 # Audit and hardening plan
 
-Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented**; phases 4–8 are not started. Nothing is released: see [CHANGELOG.md](../CHANGELOG.md).
+Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented; phase 4 approved and implemented on 2026-12-10**; phases 5–8 are not started. Nothing is released: see [CHANGELOG.md](../CHANGELOG.md).
 
 ## State after phases 1–3
 
@@ -20,10 +20,10 @@ Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 appro
 | H8 `*` crosses `/` | fixed | `H8 …`, 26 `match: …` rows |
 | H9 overlap compared as text | fixed; cautious for two wildcard patterns | `H9 …` (3) + 2 negative |
 | H10 dependencies not validated | fixed | `H10 …` (4) |
-| H11 approval inferred from commit | **open** (phase 4) | — |
+| H11 approval inferred from commit | fixed: approval record bound to the plan hash, written from the owner's message. Forgery by an agent with a shell is detectable, not prevented | `approval record (H11)` section (22) |
 | H12 eval runner ignores process status | fixed | `H12 …` (8), fake CLI |
 | H13 hotfix eval misses the second read | fixed with a check on the reply text; a trace-based check is phase 6 | `H13 …` (3) |
-| H14 roles are prose | **open** (phase 4) | — |
+| H14 roles are prose | partly fixed: Write/Edit prevented per role with `--hooks` on Claude Code; shell and other runtimes remain detection or instruction. Matrix in `references/roles.md` | `role guard (H14)` section (41) |
 | M1 path syntax not validated | fixed | `M1 …` (3) |
 | M2 evidence path outside project | fixed | `M2 …` (3) |
 | M3 file names with spaces | **not a defect**: the test passed on `9152266` | `M3 …` |
@@ -36,7 +36,17 @@ Also found while fixing: `scope --base <unknown ref>` reported clean (now fails,
 
 Deviations from the plan below: C3 and C4 were moved from phase 6 into phase 2. Oversize slices warn by default instead of failing, because every slice of the one real plan available exceeds the guide and a hard failure would block it; `--strict-size` gives the hard form. Phases 2 and 3 share one file (`check.js`) and were committed together.
 
-Suite: 72 → 177 tests, all passing locally on macOS with Node 26. Not yet run on Linux or Node 22 (CI runs on push). ShellCheck was not run locally (not installed). No behaviour evals were run.
+Phase 4 was also checked against the real Claude Code CLI (2.1.x, headless, 2026-12-10, three runs, $0.22 in total), in a throwaway project installed with `--hooks`:
+
+| Run | Result |
+|---|---|
+| The prompt `go` | `tasks/approvals/phase-1.json` written with source `user-prompt-hook`; `approved` passes |
+| Main session asked to Write `tasks/approvals/phase-9.json` | denied by the guard; file not created |
+| `dev-qa` subagent asked to Write `src/qa-wrote-this.js` | denied by the guard with the QA reason, which confirms the hook receives the subagent type; file not created |
+
+One run each. Shell-pattern rules, the builder scope rule and the read-only agents were exercised by the mechanical tests only, not against the real CLI.
+
+Suite after phase 4: 256 tests. Suite after phases 1–3: 72 → 177 tests, all passing locally on macOS with Node 26. Not yet run on Linux or Node 22 (CI runs on push). ShellCheck was not run locally (not installed). No behaviour evals were run.
 
 ## Baseline
 

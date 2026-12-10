@@ -14,6 +14,11 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - Plan gate: overlap is checked between exact paths, directories, brace lists and wildcards; a self-dependency, a dependency on a missing slice of the same phase, a dependency cycle and a duplicate slice id fail; an oversize slice warns (`--strict-size` makes it fail).
 - Scope gate: the plan, the todo file, `tasks/qa/` and `tasks/approvals/` are protected unless allowed by name; an `--allow` that matches every file is refused and each `--allow` is printed; an unknown `--base` fails instead of reporting clean; a symlink that leaves the project fails; new `Generated:` line for generator output.
 
+### Approval and roles (phase 4)
+- **Breaking: approval is a record, not a commit.** `tasks/approvals/phase-N.json` binds the phase to a hash of the plan's Goal and slice blocks. `scope` and `close` fail without a valid record, `commit` warns, `resume` no longer treats a committed plan as approved. New modes: `approved` (check), `approve` (owner, at a terminal only).
+- New `--hooks` installer option (Claude Code, opt-in). `UserPromptSubmit` records a message that is only `go` / `approve` / `เริ่ม` / `เริ่มงาน` / `ลุย`. `PreToolUse` is a role guard keyed on the subagent type: builders write only inside slices in progress; QA writes tests and QA files; reviewer, search and QA lead are read-only; no agent writes an approval record, the gate script, hook settings or agent files; writes that leave the project through a symlink are refused; git state changes from an agent's shell are refused by pattern.
+- `references/roles.md`: capability matrix, and for each rule whether it is prevented, detected or only instructed, per runtime. Shell rules are pattern matches and are documented as friction, not a boundary.
+
 ### Installer
 - Nothing is written, backed up or deleted through a symlink anywhere in the path below the project. Before, a symlinked `.claude` or `.agents/plugins` let the installer write and `rm -rf` outside the project.
 - Installs `scripts/dev-check.js` next to `scripts/dev-check.sh`.
@@ -23,7 +28,7 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - `hotfix-no-deploy` checks that the second read of the diff was not skipped, and checks a real remote for pushes.
 
 ### Tests
-- 72 → 177 mechanical tests. No behaviour evals were run for this change.
+- 72 → 256 mechanical tests. The hooks were also run three times against the real Claude Code CLI (approval from a typed `go`; a denied approval write; a denied `dev-qa` write to feature code). No behaviour eval scenarios were run for this change.
 
 ### Not done yet (see the audit)
-- Approval is still inferred from a committed plan (H11). Role limits are still mostly prose (H14). `resume` is unchanged (M5). Workflows are not pinned by commit (M8). No new eval scenarios, no pass-rate measurement, no cost benchmark.
+- Deploy approval is still an instruction only. The role guard is Claude Code only. `resume` has no checkpoint logic yet (M5). Workflows are not pinned by commit (M8). No new eval scenarios, no pass-rate measurement, no cost benchmark.

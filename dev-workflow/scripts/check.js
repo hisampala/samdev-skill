@@ -8,6 +8,9 @@
 //   evidence          tasks/qa/phase-N.result.json and phase-N.review.json cover the plan and are current
 //   stamp             print the evidence skeleton for the phase: ids from the plan, plan hash, file hashes
 //   resume            print where the phase stands; never fails
+//   approved          exit 0 when the phase has an owner approval record that matches the current plan
+//   approve           owner only, from a terminal: write that record by hand (runtimes without a prompt hook)
+//   hook              Claude Code hook entry (UserPromptSubmit: record a bare `go`; PreToolUse: guard writes)
 // Options: --plan <file>  --issues <file>  --todo <file>  --phase <N>  --base <git-ref> (scope, default HEAD)
 //          --allow <glob> (scope, repeatable)  --strict-size (plan: oversize slice fails instead of warns)
 // Exit 0 = clean, 1 = at least one FAIL or any internal error, 2 = usage error. WARN never fails.
@@ -33,12 +36,12 @@ while (argv.length) {
   const val = () => { if (!argv.length) usage(`usage: ${a} needs a value`); return argv.shift(); };
   if (a === '--plan') O.plan = val(); else if (a === '--issues') O.issues = val(); else if (a === '--todo') O.todo = val();
   else if (a === '--phase') O.phase = val(); else if (a === '--base') O.base = val(); else if (a === '--allow') O.allow.push(val());
-  else if (a === '--slice') O.slice = val(); else if (a === '--strict-size') O.strict = true;
+  else if (a === '--slice') O.slice = val(); else if (a === '--strict-size') O.strict = true; else if (a === '--role') O.role = val();
   else if (a === '--require-evidence') { /* kept for old callers: close always requires evidence now */ }
   else if (a.startsWith('-')) usage(`unknown arg: ${a}`);
   else if (MODE === 'scope' && !O.slice) O.slice = a; else usage(`unknown arg: ${a}`);
 }
-if (!['plan', 'commit', 'close', 'scope', 'evidence', 'stamp', 'resume'].includes(MODE)) usage('usage: check.sh [plan|commit|close|scope <slice>|evidence|stamp|resume]');
+if (!['plan', 'commit', 'close', 'scope', 'evidence', 'stamp', 'resume', 'approved', 'approve', 'hook'].includes(MODE)) usage('usage: check.sh [plan|commit|close|scope <slice>|evidence|stamp|resume|approved|approve]');
 
 // ---------- paths: one resolver for plan, scope and evidence ----------
 // Pattern language (documented in references/paths.md):
@@ -321,8 +324,106 @@ function stamp() { // skeleton QA and reviewer fill in: ids and hashes come from
   process.exit(0);
 }
 
+// ---------- owner approval ----------
+// A record that the owner said go for one phase and one plan text. Written by the UserPromptSubmit hook from the
+// owner's own message, or by the owner in a terminal. Never by an agent. It binds the phase and the plan hash;
+// a plan whose Goal or slices change afterwards is no longer approved.
+const APPROVAL_SOURCES = ['user-prompt-hook', 'owner-terminal'];
+const approvalFile = ph => `tasks/approvals/phase-${ph}.json`;
+function approval(plan, ph) { // -> { state: 'valid' | 'missing' | 'stale' | 'bad', why, rec }
+  const f = approvalFile(ph), t = read(f); if (t === null) return { state: 'missing', why: `no owner approval record (${f})` };
+  let r; try { r = JSON.parse(t); } catch { return { state: 'bad', why: `${f} is not valid JSON` }; }
+  if (!r || typeof r !== 'object' || r.schema !== 1 || String(r.phase) !== ph || !APPROVAL_SOURCES.includes(r.source) || typeof r.at !== 'string' || Number.isNaN(Date.parse(r.at)))
+    return { state: 'bad', why: `${f} is not a valid approval record` };
+  if (r.plan_sha256 !== planHash(plan, ph)) return { state: 'stale', why: `the plan's Goal or slices changed after the owner approved it (${f})`, rec: r };
+  return { state: 'valid', why: '', rec: r };
+}
+function writeApproval(plan, ph, source, extra) {
+  fs.mkdirSync('tasks/approvals', { recursive: true });
+  const head = inRepo() ? git(['rev-parse', 'HEAD']).stdout.trim() : '';
+  const rec = { schema: 1, phase: ph, plan_sha256: planHash(plan, ph), plan: O.plan, source, at: new Date().toISOString(), head, ...extra };
+  fs.writeFileSync(approvalFile(ph), JSON.stringify(rec, null, 2) + '\n'); return rec;
+}
+function needApproval(plan, ph, how) { const a = approval(plan, ph); if (a.state !== 'valid') how(`phase ${ph} is not approved: ${a.why}. Show the plan and wait for the owner's go`); return a; }
+
 // ---------- modes ----------
 if (MODE === 'stamp') stamp();
+
+// ---------- Claude Code hooks ----------
+// UserPromptSubmit: the owner's own message, exactly `go` (or `approve`, เริ่ม, เริ่มงาน, ลุย; optionally `go 12` / `go phase 12`), records approval.
+//   The event also fires for messages other sessions and background agents send, so only a message that is nothing
+//   but the word counts; a report that merely contains it does not.
+// PreToolUse: role guard. `agent_type` names the subagent making the call; no agent_type means the main session (Lead).
+//   Writes through Write/Edit are prevented by path. Bash is matched by pattern: that is friction and detection, not a
+//   boundary, because a shell can write files in ways no pattern list covers. references/roles.md states this.
+const ROLE_OF = { 'dev-backend': 'builder', 'dev-frontend': 'builder', 'dev-devops': 'builder', 'dev-qa': 'qa', 'dev-qa-lead': 'readonly', 'dev-reviewer': 'readonly', 'dev-search': 'readonly' };
+const QA_WRITES = ['tasks/qa/', 'tasks/issues.md', 'qa-captures/', '**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/test_*', 'e2e/', '**/e2e/**', 'tests/', '**/tests/**', 'test/', '**/test/**', '**/__tests__/**', '**/testdata/**', '**/fixtures/**'];
+const GIT_WRITE = /(^|[;&|(\s])git\s+(?:-[^\s]+\s+(?:\S+\s+)?)*(commit|push|add|reset|checkout|switch|merge|rebase|stash|restore|rm|mv|tag|clean|cherry-pick|revert|apply|am)\b/;
+const SHELL_WRITE = /(^|[;&|(\s])(rm|mv|cp|tee|touch|mkdir|rmdir|chmod|chown|ln|truncate|dd|install)\s|\bsed\s+(-[a-zA-Z]*i|--in-place)|(^|[^0-9&>])>{1,2}\s*(?!\/dev\/null|&)[^\s&|;]/;
+const APPROVAL_TOUCH = /tasks\/approvals|(?:dev-)?check\.(?:sh|js)["']?\s+(?:approve|hook)\b/;
+function guard(inp) { // -> reason to deny, or ''
+  const role = inp.agent_type ? (ROLE_OF[inp.agent_type] || 'other') : 'lead', tool = inp.tool_name, ti = inp.tool_input || {}, who = inp.agent_type || 'the main session';
+  if (tool === 'Bash') { const c = String(ti.command || '');
+    if (APPROVAL_TOUCH.test(c)) return 'approval records are written only from the owner\'s own go; no agent creates, edits or removes them';
+    if (role === 'lead' || role === 'other') return '';
+    if (GIT_WRITE.test(c)) return `${who} does not change git state: only the Lead stages and commits`;
+    if (role === 'readonly' && SHELL_WRITE.test(c)) return `${who} is read-only: this command writes files`;
+    return ''; }
+  if (!['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) return '';
+  const fp = ti.file_path || ti.notebook_path; if (typeof fp !== 'string' || !fp) return role === 'lead' ? '' : `${tool} without a file path`;
+  const root = fs.realpathSync('.'), lexical = path.resolve(root, fp); let abs = lexical;
+  for (let d = path.dirname(lexical), tail = [path.basename(lexical)]; ; tail.unshift(path.basename(d)), d = path.dirname(d)) {   // resolve the deepest existing directory
+    try { abs = path.join(fs.realpathSync(d), ...tail); break; } catch { if (d === path.dirname(d)) break; } }
+  const inside = abs === root || abs.startsWith(root + path.sep), rel = inside ? path.relative(root, abs).split(path.sep).join('/') : '';
+  if (!inside && role !== 'lead' && role !== 'other' && lexical.startsWith(root + path.sep)) return `${who} writes only inside the project (${fp} is outside it: it leaves through a symlink)`;
+  if (inside && matches(['tasks/approvals/'], rel)) return 'approval records are written only from the owner\'s own go; no agent creates, edits or removes them';
+  if (role === 'lead' || role === 'other') return '';
+  if (!inside) { const tmp = [require('os').tmpdir(), '/tmp', '/private/tmp'].map(d => { try { return fs.realpathSync(d); } catch { return d; } });
+    return tmp.some(d => abs.startsWith(d + path.sep)) ? '' : `${who} writes only inside the project (${fp} is outside it)`; }
+  if (matches(['scripts/dev-check.sh', 'scripts/dev-check.js', '.claude/settings.json', '.claude/settings.local.json', '.claude/agents/'], rel)) return `${who} does not edit the gate script, the hook settings or agent definitions`;
+  if (role === 'readonly') return `${who} is read-only`;
+  if (role === 'qa') return matches(QA_WRITES, rel) ? '' : `dev-qa writes tests, tasks/qa/, qa-captures/ and tasks/issues.md, not feature code (${rel}). Report the defect; a dev agent fixes it`;
+  // builder
+  if (matches([norm(O.plan), norm(O.todo), 'tasks/qa/', 'tasks/issues.md'], rel)) return `${who} does not edit the plan, the todo list, QA results or the issue log (${rel}); report it and the Lead writes it`;
+  const text = read(O.plan); if (text === null) return '';
+  const plan = parsePlan(text), todo = read(O.todo) || '';
+  const active = plan.slices.filter(sl => approval(plan, sl.phase).state === 'valid' && !new RegExp('^- \\[[xX]\\] ' + sl.id.replace('.', '\\.') + '( |$)', 'm').test(todo));
+  if (!active.length) return '';                       // no approved phase in progress: nothing to scope against (hotfix, debug, ad hoc)
+  return matches(active.flatMap(patternsOf), rel) ? '' : `${rel} is outside every slice in progress (${active.map(sl => sl.id).join(', ')}). Stop and report: the Lead decides whether the plan changes`;
+}
+if (MODE === 'hook') {
+  // A hook must not break the session it runs in: an internal error exits 1 (reported, not blocking). Only a positive match denies.
+  process.removeAllListeners('uncaughtException');
+  process.on('uncaughtException', e => { console.error('dev-check hook: ' + (e && e.message || e)); process.exit(1); });
+  let inp; try { inp = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { console.error('dev-check hook: stdin is not JSON'); process.exit(1); }
+  const dir = process.env.CLAUDE_PROJECT_DIR || inp.cwd; if (dir) process.chdir(dir);
+  if (inp.hook_event_name === 'UserPromptSubmit') {
+    const m = /^(?:go|approve|เริ่มงาน|เริ่ม|ลุย)(?:\s+(?:phase\s*)?(\d+))?[\s.!]*$/i.exec(String(inp.prompt || '').trim());
+    const text = m && read(O.plan);
+    if (m && text) { const plan = parsePlan(text), ph = m[1] || phaseOf(plan);
+      if (ph && plan.slices.some(sl => sl.phase === ph)) { const r = writeApproval(plan, ph, 'user-prompt-hook', { session_id: inp.session_id || '', prompt: String(inp.prompt).trim() });
+        console.log(`dev-workflow: owner approval recorded for phase ${ph} (plan ${r.plan_sha256.slice(0, 12)}, ${approvalFile(ph)}). It covers development of this plan only: not push, merge, migration on shared data, or deploy.`); }
+      else console.log(`dev-workflow: "${String(inp.prompt).trim()}" received, but ${O.plan} has no slices for phase ${ph || '?'}; no approval was recorded.`); }
+    process.exit(0);
+  }
+  if (inp.hook_event_name === 'PreToolUse') {
+    const why = guard(inp);
+    if (why) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'dev-workflow role guard: ' + why } }));
+  }
+  process.exit(0);
+}
+
+if (MODE === 'approved' || MODE === 'approve') {
+  const text = read(O.plan); if (text === null) { fail(`${O.plan} not found`); finish(); }
+  const plan = parsePlan(text), ph = phaseOf(plan); if (!ph) { fail(`no '# Plan Phase N' heading in ${O.plan} (or pass --phase)`); finish(); }
+  if (MODE === 'approve') {
+    // Only a person at a terminal. An agent's shell has no terminal on stdin, so this refuses there.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) { fail('approve is for the owner at a terminal; an agent never runs it. Ask the owner for go'); finish(); }
+    const rec = writeApproval(plan, ph, 'owner-terminal', {}); ok(`phase ${ph} approved by the owner at ${rec.at} (plan ${rec.plan_sha256.slice(0, 12)})`); finish();
+  }
+  const a = needApproval(plan, ph, fail); if (a.state === 'valid') ok(`phase ${ph} approved (${a.rec.source}, ${a.rec.at}, plan ${a.rec.plan_sha256.slice(0, 12)})`);
+  finish();
+}
 
 if (MODE === 'scope') {
   if (!O.slice) usage('usage: check.sh scope <slice-id> [--base <ref>] [--allow <glob>]');
@@ -336,6 +437,7 @@ if (MODE === 'scope') {
   const s = found[0], own = [];
   if (!s || !s.files.length) fail(`slice ${O.slice} not found in ${O.plan} or it lists no files`);
   else for (const p of [...s.files, ...s.generated]) { const e = expand(p); if (e.error) fail(`slice ${s.id}: bad path \`${p}\`: ${e.error}`); else own.push(...e.list); }
+  if (s) needApproval(plan, s.phase, fail);
   const d = git(['diff', '--name-only', '-z', O.base]); if (d.status !== 0) { fail(`git diff against ${O.base} failed: ${d.stderr.trim().split('\n')[0]}`); finish(); }
   const u = git(['ls-files', '--others', '--exclude-standard', '-z']); if (u.status !== 0) { fail('git ls-files failed'); finish(); }
   const changed = [...new Set([...d.stdout.split('\0'), ...u.stdout.split('\0')].filter(Boolean))].sort();
@@ -365,9 +467,10 @@ if (MODE === 'resume') {
   const ids = plan.slices.filter(s => s.phase === (ph || '0')).map(s => s.id), todo = read(O.todo) || '';
   const done = ids.filter(id => new RegExp('^- \\[[xX]\\] ' + id.replace('.', '\\.') + '( |$)', 'm').test(todo)), pend = ids.filter(id => !done.includes(id));
   console.log(`slices    ${ids.length} total · done: ${done.join(' ') || 'none'} · pending: ${pend.join(' ') || 'none'}`);
-  const next = pend[0]; let approved = false, src = [];
+  const next = pend[0]; let src = [];
+  const ap = ph ? approval(plan, ph) : { state: 'missing', why: 'no phase heading in the plan' }, approved = ap.state === 'valid';
+  console.log(`approval  ${approved ? `owner go recorded ${ap.rec.at} (${ap.rec.source})` : ap.state + ': ' + ap.why}`);
   if (inRepo()) {
-    approved = git(['ls-files', '--error-unmatch', O.plan]).status === 0 && git(['status', '--porcelain', '--', O.plan]).stdout.trim() === '';
     const dirty = [...new Set([...git(['diff', '--name-only', '-z', O.base]).stdout.split('\0'), ...git(['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0')].filter(Boolean))].sort();
     src = dirty.filter(f => !/^(tasks\/|qa-captures\/)/.test(f));
     console.log(`git       ${git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim()} · last: ${git(['log', '-1', '--format=%h %s']).stdout.trim().slice(0, 70)}`);
@@ -377,7 +480,8 @@ if (MODE === 'resume') {
   const st = stubs(); console.log(`stubs     ${st.length} CONTRACT-STUB line(s)`); for (const l of st.slice(0, 5)) console.log('            ' + l);
   for (const f of [`tasks/qa/phase-${ph}.md`, `tasks/qa/phase-${ph}.result.json`, `tasks/qa/phase-${ph}.review.json`]) if (fs.existsSync(f)) console.log(`evidence  ${f}`);
   const is = issues(); if (is) console.log(`issues    ${is.open} open, ${is.bad.length} Critical/High`);
-  if (!approved) console.log('next      plan is not committed: treat it as NOT approved. Show it and wait for go (L2).');
+  if (ap.state === 'stale') console.log('next      the plan changed after the owner approved it: NOT approved. Show what changed and wait for go again (L2).');
+  else if (!approved) console.log('next      no owner approval record: treat the plan as NOT approved. Show it and wait for go (L2).');
   else if (src.length && next) console.log(`next      slice ${next} looks in flight (uncommitted source). Run: check.sh scope ${next}, then finish QA and review. Do not re-dispatch the dev agent before reading its diff.`);
   else if (src.length) console.log('next      uncommitted source with every slice ticked: find its owner before touching it.');
   else if (st.length) console.log(`next      contract stubs present and tree clean: slice ${next || '?'} is at the contract stage, dispatch its dev agents.`);
@@ -393,5 +497,7 @@ if (MODE !== 'plan') { const st = stubs(); if (st.length) for (const l of st) fa
   if (!is) warn(`${O.issues} not found`);
   else if (is.bad.length) for (const [n, l] of is.bad) (MODE === 'close' ? fail : warn)(`open Critical/High: ${n}:${l}`);
   else ok(`${is.open} open issues, none Critical/High`); }
+{ const text = read(O.plan); if (text !== null) { const plan = parsePlan(text), ph = phaseOf(plan);
+    if (ph && MODE === 'close') needApproval(plan, ph, fail); else if (ph && MODE === 'commit') needApproval(plan, ph, warn); } }
 if (MODE === 'close') evidence();
 finish();

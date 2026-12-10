@@ -31,6 +31,7 @@ Passed to the project installer
 
 Other
   --ci             add a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
+  --hooks          register the approval hook and the role guard in .claude/settings.json (Claude Code)
   --diff           compare the installed copy with this package, change nothing
   --force          overwrite existing skill folders and files; everything replaced is first
                    copied to <project>/.samdev-backup/<timestamp>/
@@ -52,6 +53,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--dry-run') opt.dry = true;
   else if (a === '--diff') opt.diff = true;
   else if (a === '--ci') opt.ci = true;
+  else if (a === '--hooks') opt.hooks = true;
   else if (a === '--claude' || a === '--agy' || a === '--all') opt.mode = a;
   else if (a === '--stack') opt.stack = args[++i];
   else if (a.startsWith('--stack=')) opt.stack = a.slice(8);
@@ -60,7 +62,7 @@ for (let i = 0; i < args.length; i++) {
   else { console.error(`unexpected argument: ${a}`); process.exit(1); }
 }
 if (opt.stack !== null && !['ts', 'go', 'none'].includes(opt.stack)) { console.error(`unknown stack: ${opt.stack} (ts | go | none)`); process.exit(1); }
-if (opt.global && (opt.mode || opt.stack || opt.dest || opt.ci)) { console.error('--global installs skills only; it takes no project-dir, --agy/--all/--claude, --stack or --ci'); process.exit(1); }
+if (opt.global && (opt.mode || opt.stack || opt.dest || opt.ci || opt.hooks)) { console.error('--global installs skills only; it takes no project-dir, --agy/--all/--claude, --stack, --ci or --hooks'); process.exit(1); }
 
 const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const dest = real(opt.dest || process.cwd());
@@ -158,6 +160,33 @@ if (r.error) {
   process.exit(1);
 }
 if (r.status !== 0) process.exit(r.status || 1);
+
+// --hooks: register the gate script as a Claude Code hook in the project's .claude/settings.json.
+//   UserPromptSubmit -> records the owner's bare `go` as an approval record
+//   PreToolUse       -> role guard on Write/Edit/Bash (see dev-workflow/references/roles.md)
+// Opt-in, because it changes how every session in the project behaves. Existing hooks are kept; the file is backed up first.
+if (opt.hooks && opt.mode !== '--agy') {
+  const file = path.join(dest, '.claude', 'settings.json'), cmd = 'node "${CLAUDE_PROJECT_DIR}/scripts/dev-check.js" hook';
+  const want = { UserPromptSubmit: undefined, PreToolUse: 'Write|Edit|MultiEdit|NotebookEdit|Bash' };
+  if (linkedPath(dest, file)) say('skip', `${file} (symlink in the path, not written through)`);
+  else {
+    let cfg = {}, raw = null;
+    if (fs.existsSync(file)) { raw = fs.readFileSync(file, 'utf8'); try { cfg = JSON.parse(raw); } catch { cfg = null; } }
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg) || (cfg.hooks !== undefined && (typeof cfg.hooks !== 'object' || Array.isArray(cfg.hooks)))) {
+      console.error(`\ncould not add hooks: ${file} is not a JSON object this installer understands. Nothing was changed in it.`); process.exit(1); }
+    cfg.hooks = cfg.hooks || {}; let added = 0;
+    for (const [event, matcher] of Object.entries(want)) {
+      const groups = Array.isArray(cfg.hooks[event]) ? cfg.hooks[event] : (cfg.hooks[event] = []);
+      if (groups.some(g => Array.isArray(g && g.hooks) && g.hooks.some(h => h && h.command === cmd))) continue;
+      groups.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd }] }); added++;
+    }
+    if (!added) say('same', file);
+    else {
+      if (raw !== null) { const b = path.join(backupDir, '.claude', 'settings.json'); fs.mkdirSync(path.dirname(b), { recursive: true }); fs.writeFileSync(b, raw); say('backup', b); }
+      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n'); say('hooks', `${file} (${added} added)`);
+    }
+  }
+} else if (opt.mode !== '--agy') console.log('Hooks not installed. Approval records and the role guard need them: rerun with --hooks (Claude Code only).');
 const setup = opt.mode === '--agy'
   ? path.join('.agents', 'plugins', 'dev-workflow', 'skills', 'dev-workflow', 'references', 'project-setup.md')
   : path.join('.claude', 'skills', 'dev-workflow', 'references', 'project-setup.md');

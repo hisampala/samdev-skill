@@ -36,7 +36,8 @@ QA: *.test.*, e2e/**
 <skill-dir>/scripts/install.sh <project-dir>          # Claude Code: agents + rules -> .claude/, creates tasks/issues.md
 <skill-dir>/scripts/install.sh <project-dir> --agy    # Antigravity agy: plugin -> .agents/plugins/dev-workflow/
 <skill-dir>/scripts/install.sh <project-dir> --all    # both; existing files are kept unless --force
-<skill-dir>/scripts/install.sh <project-dir> --ci     # + .github/workflows/dev-gates.yml (lint, typecheck, test, dev-check gates)
+\1
+npx samdev-skill <project-dir> --hooks            # + approval hook and role guard in .claude/settings.json (Claude Code)
 <skill-dir>/scripts/install.sh <project-dir> --stack go   # server rule set: ts (default) | go | none
 ```
 The agy plugin also carries the sibling skills (`dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`) when they sit next to this skill. The installer copies the gate script to `scripts/dev-check.sh` (`plan` | `commit` | `close`); wire `dev-check.sh commit` into a pre-commit hook if the project wants it enforced.

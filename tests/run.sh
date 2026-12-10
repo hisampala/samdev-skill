@@ -3,7 +3,7 @@
 # No model calls, no network. Usage: bash tests/run.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CHECK="$ROOT/dev-workflow/scripts/check.sh"; CLI="$ROOT/bin/cli.js"
+CHECK="$ROOT/dev-workflow/scripts/check.sh"; JS="$ROOT/dev-workflow/scripts/check.js"; CLI="$ROOT/bin/cli.js"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0; XFAIL=0
 t() { # t <name> <expected exit> <grep pattern or -> <command...>
@@ -29,7 +29,9 @@ plan() { # plan <dir> [signals] [fe-deps] : a two-slice plan; both slices may li
   } > "$1/tasks/plan.md"
   printf -- '- [ ] 1.0 [BE] API\n- [ ] 1.1 [FE] Screen\n' > "$1/tasks/todo.md"; printf '# Issue log\n' > "$1/tasks/issues.md"
 }
-repo() { (cd "$1" && git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm base); }
+hook() { env -u CLAUDE_PROJECT_DIR node "$JS" hook; }   # the hook entry, fed one event on stdin, in the current directory
+appr() { (cd "$1" && printf '{"hook_event_name":"UserPromptSubmit","prompt":"%s","session_id":"s1"}' "${2:-go}" | hook); }   # the owner types go
+repo() { appr "$1" >/dev/null; (cd "$1" && git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm base); }
 in_dir() { local d="$1"; shift; (cd "$d" && "$@"); }
 
 echo "# gate: plan / commit / close"
@@ -185,6 +187,8 @@ t "resume: no plan -> write plan"             0 "L1: write the plan"     in_dir 
 plan "$R"; (cd "$R" && git config user.email t@t && git config user.name t)
 t "resume: uncommitted plan is NOT approved"  0 "NOT approved"           in_dir "$R" bash "$CHECK" resume
 (cd "$R" && git add -A && git commit -qm plan)
+t "H11 resume: plan committed by an agent is NOT approved" 0 "no owner approval record: treat the plan as NOT approved" in_dir "$R" bash "$CHECK" resume
+appr "$R" >/dev/null; (cd "$R" && git add -A && git commit -qm approval)
 t "resume: approved + clean -> start 1.0"     0 "start slice 1.0"        in_dir "$R" bash "$CHECK" resume
 echo '// CONTRACT-STUB(1.0) list' > "$R/src/api.ts"; (cd "$R" && git add -A && git commit -qm contract)
 t "resume: stub committed -> contract stage"  0 "contract stage"         in_dir "$R" bash "$CHECK" resume
@@ -255,9 +259,11 @@ rm -f "$V/src/sub/sp ace.js"
 mkdir -p "$V/src/gen"; echo g > "$V/src/gen/models.go"
 t "M6 scope: generator output outside Files fails"   1 "outside slice 1.0: src/gen/models.go" in_dir "$V" bash "$CHECK" scope 1.0
 sed 's#^- \*\*Deps:\*\* —#- **Generated:** `src/gen/**`\
-- **Deps:** —#' "$V/tasks/plan.md" > "$V/pg.md"
-t "M6 scope: Generated line admits generator output" 0 "check scope: clean" in_dir "$V" bash "$CHECK" scope 1.0 --plan pg.md --allow pg.md
-rm -rf "$V/src/gen" "$V/pg.md"
+- **Deps:** —#' "$V/tasks/plan.md" > "$V/pg.md"; mv "$V/pg.md" "$V/tasks/plan.md"
+t "H11 scope: plan edited after go is not approved"  1 "changed after the owner approved" in_dir "$V" bash "$CHECK" scope 1.0 --allow tasks/plan.md
+appr "$V" >/dev/null; (cd "$V" && git add tasks && git commit -qm "plan with Generated, approved again")
+t "M6 scope: Generated line admits generator output" 0 "check scope: clean" in_dir "$V" bash "$CHECK" scope 1.0
+rm -rf "$V/src/gen"; (cd "$V" && git reset -q --hard HEAD~1)
 m() { # m <pattern> <path> <yes|no>: one row of the path matcher table, through the scope gate
   local d="$TMP/m"; rm -rf "$d"; mkdir -p "$d/tasks"; printf '# Plan Phase 1 — m\n\n### 1.0 [BE] x → signal #1\n- **Files (exclusive):** `%s`\n' "$1" > "$d/tasks/plan.md"
   repo "$d"; mkdir -p "$d/$(dirname "$2")"; echo x > "$d/$2"
@@ -310,6 +316,102 @@ t "C3 install: nothing written through a linked parent" 0 "^0$"           sh -c 
 K2="$TMP/lnk2"; mkdir -p "$K2/proj/.agents" "$K2/out/dev-workflow"; echo precious > "$K2/out/dev-workflow/keep.txt"; ln -s "$K2/out" "$K2/proj/.agents/plugins"
 bash "$ROOT/dev-workflow/scripts/install.sh" "$K2/proj" --agy --force >/dev/null 2>&1
 t "C4 install: --agy --force deletes nothing outside"  0 "^precious$"      cat "$K2/out/dev-workflow/keep.txt"
+
+echo "# approval record (H11)"
+AP="$TMP/ap"; plan "$AP"; (cd "$AP" && git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm "plan committed by an agent")
+t "approved: committed plan alone is not approval"   1 "phase 1 is not approved: no owner approval record" in_dir "$AP" bash "$CHECK" approved
+t "scope: refuses a slice of an unapproved phase"    1 "phase 1 is not approved" in_dir "$AP" bash "$CHECK" scope 1.0
+t "close: refuses an unapproved phase"               1 "phase 1 is not approved" in_dir "$AP" bash "$CHECK" close
+t "commit: unapproved phase warns"                   0 "WARN  phase 1 is not approved" in_dir "$AP" bash "$CHECK" commit
+t "approve: refused without a terminal"              1 "owner at a terminal"  in_dir "$AP" sh -c "bash '$CHECK' approve </dev/null"
+for msg in "go ahead and deploy too" "the agent said: go" "should I go" "เริ่มยังไง" "go go go"; do appr "$AP" "$msg" >/dev/null
+  t "hook: \"$msg\" is not approval"                  1 "not approved"         in_dir "$AP" bash "$CHECK" approved; done
+t "hook: go for a phase the plan lacks records nothing" 0 "no approval was recorded" appr "$AP" "go 7"
+t "hook: bare go records the owner's approval"       0 "owner approval recorded for phase 1" appr "$AP" "go"
+t "approved: record matches the plan"                0 "phase 1 approved .user-prompt-hook" in_dir "$AP" bash "$CHECK" approved
+t "hook: record names development only"              0 "not push, merge"       appr "$AP" "Go."
+for msg in "เริ่ม" "ลุย" "go phase 1" "GO 1"; do rm -rf "$AP/tasks/approvals"; appr "$AP" "$msg" >/dev/null
+  t "hook: \"$msg\" is approval"                      0 "phase 1 approved"     in_dir "$AP" bash "$CHECK" approved; done
+sed -i.bak 's/AC-1:\*\* list/AC-1:** list and delete/' "$AP/tasks/plan.md"; rm "$AP/tasks/plan.md.bak"
+t "approved: AC changed after go is stale"           1 "changed after the owner approved" in_dir "$AP" bash "$CHECK" approved
+t "resume: stale approval is NOT approved"           0 "changed after the owner approved it: NOT approved" in_dir "$AP" bash "$CHECK" resume
+(cd "$AP" && git checkout -q -- tasks/plan.md); printf '\n## Notes\nProse outside the Goal and the slices.\n' >> "$AP/tasks/plan.md"
+t "approved: prose outside Goal/slices keeps it"     0 "phase 1 approved"      in_dir "$AP" bash "$CHECK" approved
+node -e 'const f=process.argv[1],r=JSON.parse(require("fs").readFileSync(f));r.source="dev-backend";require("fs").writeFileSync(f,JSON.stringify(r))' "$AP/tasks/approvals/phase-1.json"
+t "approved: record from another source is refused"  1 "not a valid approval record" in_dir "$AP" bash "$CHECK" approved
+echo '{' > "$AP/tasks/approvals/phase-1.json"
+t "approved: broken record is refused"               1 "not valid JSON"        in_dir "$AP" bash "$CHECK" approved
+t "hook: stdin that is not JSON exits 1"             1 "stdin is not JSON"     sh -c "cd '$AP' && echo nope | env -u CLAUDE_PROJECT_DIR node '$JS' hook"
+
+echo "# role guard (H14): PreToolUse hook"
+RG="$TMP/rg"; plan "$RG"; mkdir -p "$RG/src/lib" "$RG/src/ui" "$RG/scripts" "$TMP/away"; repo "$RG"; ln -s "$TMP/away" "$RG/src/lib/away"
+g() { # g <agent_type or -> <tool> <tool_input json>: prints the deny reason, or nothing when the call is allowed
+  local a=""; [ "$1" = "-" ] || a="\"agent_type\":\"$1\","; (cd "$RG" && printf '{"hook_event_name":"PreToolUse",%s"tool_name":"%s","tool_input":%s}' "$a" "$2" "$3" | hook); }
+w() { printf '{"file_path":"%s","content":"x"}' "$1"; }; b() { node -e 'console.log(JSON.stringify({command:process.argv[1]}))' "$1"; }
+deny()  { t "guard: $1" 0 "permissionDecision\":\"deny\".*$2" g "$3" "$4" "$5"; }
+allow() { t "guard: $1" 0 "^$" sh -c 'out=$("$@"); printf "%s\n" "$out"' _ g "$2" "$3" "$4"; }
+export -f g hook 2>/dev/null; export RG JS
+deny  "nobody writes an approval record (Lead)"     "approval records" -            Write "$(w tasks/approvals/phase-1.json)"
+deny  "nobody writes an approval record (builder)"  "approval records" dev-backend  Edit  "$(w "$RG/tasks/approvals/phase-1.json")"
+deny  "shell write to approvals is refused"         "approval records" -            Bash  "$(b 'echo {} > tasks/approvals/phase-2.json')"
+deny  "agent cannot replay the hook entry"          "approval records" dev-backend  Bash  "$(b 'echo x | node scripts/dev-check.js hook')"
+deny  "agent cannot run approve"                    "approval records" -            Bash  "$(b 'bash scripts/dev-check.sh approve')"
+allow "Lead writes source"                          -            Write "$(w src/anything.ts)"
+allow "Lead commits"                                -            Bash  "$(b 'git add src/api.ts && git commit -m x')"
+allow "unknown agent type is not limited"           Explore      Write "$(w notes.txt)"
+deny  "reviewer cannot Write"                       "read-only"  dev-reviewer Write "$(w src/api.ts)"
+deny  "search cannot Edit"                          "read-only"  dev-search   Edit  "$(w src/api.ts)"
+deny  "qa-lead cannot Write"                        "read-only"  dev-qa-lead  Write "$(w tasks/qa/phase-1.md)"
+allow "reviewer reads the diff"                     dev-reviewer Bash  "$(b 'git diff HEAD~1 -- src | head -50')"
+allow "reviewer runs tests, output to a pipe"       dev-reviewer Bash  "$(b 'npm test 2>&1 | tail -5; cat a >/dev/null')"
+deny  "reviewer cannot redirect into a file"        "writes files" dev-reviewer Bash "$(b 'echo patched > src/api.ts')"
+deny  "reviewer cannot sed -i"                      "writes files" dev-reviewer Bash "$(b "sed -i '' 's/a/b/' src/api.ts")"
+deny  "reviewer cannot rm"                          "writes files" dev-search   Bash "$(b 'rm -rf src')"
+deny  "reviewer cannot commit"                      "only the Lead" dev-reviewer Bash "$(b 'git commit -am x')"
+deny  "builder cannot commit"                       "only the Lead" dev-backend  Bash "$(b 'cd . && git -c user.name=x commit -m done')"
+deny  "builder cannot push"                         "only the Lead" dev-devops   Bash "$(b 'git push origin main')"
+allow "builder reads git state"                     dev-backend  Bash  "$(b 'git status --short && git log --oneline -3')"
+deny  "qa cannot write feature code"                "not feature code" dev-qa Write "$(w src/api.ts)"
+deny  "qa cannot edit the plan"                     "not feature code" dev-qa Edit  "$(w tasks/plan.md)"
+allow "qa writes a test"                            dev-qa       Write "$(w src/api.test.ts)"
+allow "qa writes an e2e spec"                       dev-qa       Write "$(w e2e/notes/create.spec.ts)"
+allow "qa writes its result"                        dev-qa       Write "$(w tasks/qa/phase-1.result.json)"
+allow "qa logs an issue"                            dev-qa       Edit  "$(w tasks/issues.md)"
+allow "builder writes a file of a slice in progress" dev-backend Write "$(w src/api.ts)"
+allow "builder writes below a slice directory"      dev-backend  Write "$(w src/lib/deep/x.ts)"
+deny  "builder cannot write outside every slice"    "outside every slice in progress .1.0, 1.1" dev-backend Write "$(w package.json)"
+deny  "builder cannot edit the plan"                "does not edit the plan" dev-backend Edit "$(w tasks/plan.md)"
+deny  "builder cannot edit QA results"              "does not edit the plan" dev-frontend Write "$(w tasks/qa/phase-1.result.json)"
+deny  "builder cannot write the issue log"          "does not edit the plan" dev-backend Edit "$(w tasks/issues.md)"
+deny  "builder cannot edit the gate script"         "gate script" dev-backend  Write "$(w scripts/dev-check.js)"
+deny  "builder cannot edit hook settings"           "gate script" dev-backend  Edit  "$(w .claude/settings.json)"
+deny  "builder cannot write outside the project"    "outside it"  dev-backend  Write "$(w /etc/samdev-test)"
+deny  "builder cannot escape through a symlink"     "outside it"  dev-backend  Write "$(w src/lib/away/x.ts)"
+allow "builder may use the temp folder"             dev-backend  Write "$(w "${TMPDIR:-/tmp}/samdev-scratch.txt")"
+(cd "$RG" && printf -- '- [x] 1.0 [BE] API\n- [ ] 1.1 [FE] Screen\n' > tasks/todo.md)
+deny  "finished slice is no longer writable"        "outside every slice in progress .1.1." dev-backend Write "$(w src/api.ts)"
+(cd "$RG" && printf -- '- [x] 1.0 [BE] API\n- [x] 1.1 [FE] Screen\n' > tasks/todo.md)
+allow "no slice in progress: builder is not scoped" dev-backend  Write "$(w package.json)"
+(cd "$RG" && git checkout -q -- tasks/todo.md && rm -rf tasks/approvals)
+allow "no approved phase: builder is not scoped"    dev-backend  Write "$(w package.json)"
+
+echo "# installer: --hooks"
+HK="$TMP/hk"; mkdir -p "$HK"
+t "hooks: not installed without the flag"       0 "Hooks not installed"  node "$CLI" "$HK" --stack none
+t "hooks: no settings file without the flag"    1 "-"                    test -e "$HK/.claude/settings.json"
+t "hooks: --hooks registers both events"        0 "hooks .*settings.json .2 added" node "$CLI" "$HK" --stack none --hooks
+t "hooks: command points at the gate script"    0 "scripts/dev-check.js.. hook" cat "$HK/.claude/settings.json"
+t "hooks: PreToolUse has the write matcher"     0 "Write.Edit.MultiEdit.NotebookEdit.Bash" cat "$HK/.claude/settings.json"
+t "hooks: rerun adds nothing"                   0 "same .*settings.json"  node "$CLI" "$HK" --stack none --hooks
+HK2="$TMP/hk2"; mkdir -p "$HK2/.claude"; echo '{"permissions":{"deny":["Read(.env)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-own-hook"}]}]}}' > "$HK2/.claude/settings.json"
+t "hooks: existing settings are backed up"      0 "backup .*settings.json" node "$CLI" "$HK2" --stack none --hooks
+t "hooks: the project's own hook is kept"       0 "my-own-hook"           cat "$HK2/.claude/settings.json"
+t "hooks: other settings are kept"              0 "Read..env."            cat "$HK2/.claude/settings.json"
+t "hooks: result is valid JSON with 2 PreToolUse groups" 0 "^2$"         node -p "JSON.parse(require('fs').readFileSync('$HK2/.claude/settings.json')).hooks.PreToolUse.length"
+HK3="$TMP/hk3"; mkdir -p "$HK3/.claude"; echo '{ broken' > "$HK3/.claude/settings.json"
+t "hooks: unreadable settings are left alone"   1 "Nothing was changed"   node "$CLI" "$HK3" --stack none --hooks
+t "hooks: unreadable settings unchanged"        0 "^{ broken$"            cat "$HK3/.claude/settings.json"
+t "hooks: --global rejects --hooks"             1 "skills only"           env HOME="$G" node "$CLI" --global --hooks
 
 echo "# eval runner (fake CLI, no model calls)"
 EV="$TMP/evr"; mkdir -p "$EV/bin" "$EV/out"

@@ -109,6 +109,7 @@ samdev-skill/dev-workflow/scripts/install.sh <project-dir>
 | `--skills-only` | copy skills, skip agents, rules and gate script (npx only) |
 | `--dry-run` | print what would happen (npx only) |
 | `--ci` | add a GitHub Actions gate workflow → `.github/workflows/dev-gates.yml` |
+| `--hooks` | register the approval hook and the role guard in `.claude/settings.json` (Claude Code; existing settings are kept and backed up) |
 | `--diff` | compare the installed copy with the package, print the diffs, change nothing (npx only) |
 | `--force` | overwrite existing files — everything replaced is first copied to `.samdev-backup/<timestamp>/` |
 
@@ -190,9 +191,11 @@ The workflow does not ask you to trust an agent's "done". Four layers check it w
 | **Gate script** | plan form, no contract stubs, no open Critical/High | `scripts/dev-check.sh plan \| commit \| close` |
 | **Agent boundary** | every file a builder changed belongs to its slice | `scripts/dev-check.sh scope <slice>` |
 | **Structured evidence** | QA and review records as JSON — every slice, AC and signal of the plan is `pass` with a recorded run, every slice `approve`, and the record matches the current plan and code (stale otherwise) | `scripts/dev-check.sh evidence` |
+| **Owner approval** | the owner's `go` is on record for this exact plan text; a changed plan is not approved | `scripts/dev-check.sh approved` (record written by the `--hooks` prompt hook, or by the owner with `approve`) |
+| **Role guard** | with `--hooks`: builders write only inside slices in progress, QA does not edit feature code, reviewers and search are read-only, no agent writes an approval record. Shell commands are matched by pattern only — see `dev-workflow/references/roles.md` for what is prevented and what is only detected | Claude Code `PreToolUse` hook |
 | **CI gates** | lint, typecheck, tests and the gates above on every push | install with `--ci` |
 
-After a lost session or a stuck agent, `scripts/dev-check.sh resume` rebuilds the state from files and git and names the next step — an uncommitted plan is never treated as approved.
+After a lost session or a stuck agent, `scripts/dev-check.sh resume` rebuilds the state from files and git and names the next step — a plan without a valid approval record is never treated as approved.
 
 The skill set itself is tested two ways:
 
