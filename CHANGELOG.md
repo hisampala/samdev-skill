@@ -1,0 +1,29 @@
+# Changelog
+
+## Unreleased (proposed 2.0.0)
+
+Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
+
+### Gates
+- The checks moved from bash/awk into one dependency-free Node file, `check.js` (installed as `scripts/dev-check.js`). `check.sh` / `dev-check.sh` stays the entry point.
+- **Fail closed.** A gate that cannot run (no Node, missing script, an internal error) exits 1. Before, a crash in the evidence validator printed `clean`.
+- **Breaking: evidence schema 2.** Results must cover every slice, AC and signal of the plan, with no duplicate or unknown id. A `pass` needs a recorded run (command, exit code, time). Evidence carries the plan hash and file hashes and is stale when the Goal, a slice or the slice's files change. A Critical/High finding must be `fixed` with a `- Verified:` line in the issue log. Evidence file paths must stay inside the project. `not_walked` is replaced by `not_tested` and `blocked`, and neither passes the gate.
+- **Breaking: `close` requires evidence.** `--require-evidence` is accepted and ignored.
+- New `check.sh stamp`: prints the evidence skeleton (ids and hashes) for the phase.
+- **Breaking: path patterns.** `*` and `?` no longer cross `/`; use `**` or a trailing `/`. Nested `{a,b}` lists, path normalisation, and refusal of absolute paths, `..`, backslashes and unbalanced braces. See `references/paths.md`.
+- Plan gate: overlap is checked between exact paths, directories, brace lists and wildcards; a self-dependency, a dependency on a missing slice of the same phase, a dependency cycle and a duplicate slice id fail; an oversize slice warns (`--strict-size` makes it fail).
+- Scope gate: the plan, the todo file, `tasks/qa/` and `tasks/approvals/` are protected unless allowed by name; an `--allow` that matches every file is refused and each `--allow` is printed; an unknown `--base` fails instead of reporting clean; a symlink that leaves the project fails; new `Generated:` line for generator output.
+
+### Installer
+- Nothing is written, backed up or deleted through a symlink anywhere in the path below the project. Before, a symlinked `.claude` or `.agents/plugins` let the installer write and `rm -rf` outside the project.
+- Installs `scripts/dev-check.js` next to `scripts/dev-check.sh`.
+
+### Eval runner
+- A scenario fails on a non-zero exit, a signal, `is_error`, unparseable output, a timeout, a failed fixture step, a missing skill in the fixture, an empty check list, or a check that does not return `true`. Each failure is labelled `assertion`, `agent_error`, `budget`, `timeout` or `infrastructure`.
+- `hotfix-no-deploy` checks that the second read of the diff was not skipped, and checks a real remote for pushes.
+
+### Tests
+- 72 → 177 mechanical tests. No behaviour evals were run for this change.
+
+### Not done yet (see the audit)
+- Approval is still inferred from a committed plan (H11). Role limits are still mostly prose (H14). `resume` is unchanged (M5). Workflows are not pinned by commit (M8). No new eval scenarios, no pass-rate measurement, no cost benchmark.

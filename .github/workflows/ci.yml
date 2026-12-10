@@ -25,6 +25,7 @@ jobs:
           bash -n dev-workflow/scripts/install.sh
           bash -n tests/run.sh
           node --check bin/cli.js
+          node --check dev-workflow/scripts/check.js
           node --check evals/run.js
           node --check evals/scenarios.js
       - name: ShellCheck

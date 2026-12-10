@@ -1,6 +1,42 @@
 # Audit and hardening plan
 
-Status: **proposed, not approved.** No implementation file has been changed. Audited at commit `9152266` (v1.1.2) on 2026-12-09.
+Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented**; phases 4–8 are not started. Nothing is released: see [CHANGELOG.md](../CHANGELOG.md).
+
+## State after phases 1–3
+
+| Finding | State | Regression test (in `tests/run.sh`) |
+|---|---|---|
+| C1 validator crash reports clean | fixed | `C1 …` (2) |
+| C2 coverage not compared with plan | fixed | `C2 …` (7) |
+| C3 installer writes through a symlinked parent | fixed | `C3 install: …` |
+| C4 `--agy --force` deletes outside | fixed | `C4 install: …` |
+| H1 proof text accepted | fixed: a run record is required. A false record is still possible; stated in `references/evidence.md` | `H1 …` (6) |
+| H2 slice passes untested | fixed | `H2 …` (2) |
+| H3 High finding not looked up | fixed | `H3 …` (4) |
+| H4 evidence not bound to code | fixed: plan hash + file hashes | `H4 …` (5) |
+| H5 Node missing only warns | fixed | `H5 …`, `gate without its Node file fails` |
+| H6 scope ignores `tasks/` | fixed for plan, todo, `tasks/qa/`, `tasks/approvals/`. Detection only | `H6 …` (3) |
+| H7 `--allow '*'` | fixed | `H7 …` (3) |
+| H8 `*` crosses `/` | fixed | `H8 …`, 26 `match: …` rows |
+| H9 overlap compared as text | fixed; cautious for two wildcard patterns | `H9 …` (3) + 2 negative |
+| H10 dependencies not validated | fixed | `H10 …` (4) |
+| H11 approval inferred from commit | **open** (phase 4) | — |
+| H12 eval runner ignores process status | fixed | `H12 …` (8), fake CLI |
+| H13 hotfix eval misses the second read | fixed with a check on the reply text; a trace-based check is phase 6 | `H13 …` (3) |
+| H14 roles are prose | **open** (phase 4) | — |
+| M1 path syntax not validated | fixed | `M1 …` (3) |
+| M2 evidence path outside project | fixed | `M2 …` (3) |
+| M3 file names with spaces | **not a defect**: the test passed on `9152266` | `M3 …` |
+| M4 `--allow` expanded by the shell | fixed (no shell involved) | — |
+| M6 generated files | fixed: `Generated:` line | `M6 …` (2) |
+| M7 slice size | warns; `--strict-size` fails | `M7 …` (2) |
+| M5, M8–M11, L1–L4 | **open** | — |
+
+Also found while fixing: `scope --base <unknown ref>` reported clean (now fails, tested).
+
+Deviations from the plan below: C3 and C4 were moved from phase 6 into phase 2. Oversize slices warn by default instead of failing, because every slice of the one real plan available exceeds the guide and a hard failure would block it; `--strict-size` gives the hard form. Phases 2 and 3 share one file (`check.js`) and were committed together.
+
+Suite: 72 → 177 tests, all passing locally on macOS with Node 26. Not yet run on Linux or Node 22 (CI runs on push). ShellCheck was not run locally (not installed). No behaviour evals were run.
 
 ## Baseline
 
@@ -50,7 +86,7 @@ How each finding was established is marked: **R** = reproduced in a throwaway fi
 |---|---|---|
 | M1 | Slice paths are not validated: `..`, absolute paths and unbalanced braces are accepted. | C |
 | M2 | An `evidence` path is checked with `existsSync` only, so it may point outside the project. | C (one attempt to reproduce was inconclusive) |
-| M3 | File names with spaces or non-ASCII are quoted by `git diff --name-only` and will not match their slice entry (false failure). | C |
+| M3 | File names with spaces or non-ASCII are quoted by `git diff --name-only` and will not match their slice entry (false failure). **Disproved for spaces by test.** | C |
 | M4 | `--allow` values are expanded by the shell against the working directory before use. | C |
 | M5 | `resume` reports a state but has no notion of a last verified checkpoint, stale evidence, failed QA or an interrupted commit. Untracked files unrelated to the phase make it report a slice in flight (seen in real use). | R (real use) |
 | M6 | The scope gate has no entry for generated files. One real slice produced 21 out-of-slice files that were legitimate generator output. | R (real use) |

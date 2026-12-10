@@ -73,6 +73,8 @@ if (!opt.global) {
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const backupDir = path.join(opt.global ? path.join(home, '.claude') : dest, '.samdev-backup', stamp);
 const isLink = p => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+// True when `p` or any directory between `root` and `p` is a symlink: writing or deleting there would leave `root`.
+const linkedPath = (root, p) => { let cur = root; for (const part of path.relative(root, p).split(path.sep).filter(Boolean)) { cur = path.join(cur, part); if (isLink(cur)) return true; } return false; };
 const walk = (dir, base = dir) => !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
   e.isDirectory() ? walk(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name))]);
 const sameFile = (a, b) => fs.existsSync(a) && fs.existsSync(b) && fs.readFileSync(a).equals(fs.readFileSync(b));
@@ -85,7 +87,7 @@ function copySkills(targetDir, backupRoot) {
     const from = path.join(ROOT, s);
     const to = path.join(targetDir, s);
     if (!fs.existsSync(path.join(from, 'SKILL.md'))) { console.error(`missing in package: ${s}`); process.exit(1); }
-    if (isLink(to)) { say('skip', `${to} (symlink, not written through)`); continue; }
+    if (linkedPath(opt.global ? targetDir : backupRoot, to)) { say('skip', `${to} (symlink in the path, not written through)`); continue; }
     if (fs.existsSync(to) && !opt.force) { say('keep', to); continue; }
     if (fs.existsSync(to) && sameTree(from, to)) { say('same', to); continue; }
     say(opt.dry ? 'would' : 'copied', to);
@@ -112,6 +114,7 @@ function showDiff() {
     if (stack !== 'none') for (const f of fs.readdirSync(path.join(wf, 'rules', stack))) rules.push(path.join(wf, 'rules', stack, f));
     for (const r of rules) pairs.push([r, path.join(dest, '.claude', 'rules', path.basename(r))]);
     pairs.push([path.join(wf, 'scripts', 'check.sh'), path.join(dest, 'scripts', 'dev-check.sh')]);
+    pairs.push([path.join(wf, 'scripts', 'check.js'), path.join(dest, 'scripts', 'dev-check.js')]);
   }
   const count = { same: 0, changed: 0, missing: 0, local: 0 };
   const changed = [];

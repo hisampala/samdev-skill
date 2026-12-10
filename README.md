@@ -43,7 +43,7 @@ Agents left alone tend to build before agreeing on the goal, call work done with
 
 - **7 agents** — `dev-search` (read-only locator), `dev-backend`, `dev-frontend`, `dev-qa-lead`, `dev-qa`, `dev-reviewer`, `dev-devops`
 - **Rules** loaded by file path — common (`frontend`, `ui-copy`, `qa-captures`, `security`, `issue-log`) plus a server set per stack (`api`, `database`, `code-style`, `testing`) for **TypeScript** or **Go**
-- **A gate script** — `check.sh plan | commit | close` checks the plan's form, leftover contract stubs and open Critical/High issues
+- **A gate script** — `check.sh plan | commit | close | scope | evidence | resume` checks the plan (signals, paths, overlap, dependencies), leftover contract stubs, open Critical/High issues, the files an agent changed, and the QA and review records. It fails when it cannot run.
 - **An installer** for Claude Code and `agy`
 
 ## Quick start
@@ -56,7 +56,7 @@ npx samdev-skill
 
 To run the latest commit on `main` instead of the published release, use `npx github:hisampala/samdev-skill` with the same options.
 
-That copies the five skills into `.claude/skills/`, the agents and rules into `.claude/`, the gate script into `scripts/dev-check.sh`, and creates `tasks/issues.md`. Nothing existing is overwritten.
+That copies the five skills into `.claude/skills/`, the agents and rules into `.claude/`, the gate script into `scripts/dev-check.sh` and `scripts/dev-check.js`, and creates `tasks/issues.md`. Nothing existing is overwritten.
 
 Common variants:
 
@@ -175,7 +175,7 @@ dev-workflow/
                   dev-reviewer, dev-devops
   rules/          common: frontend, ui-copy, qa-captures, security, issue-log
     ts/  go/      per stack: api, database, code-style, testing
-  scripts/        install.sh, check.sh
+  scripts/        install.sh, check.sh (entry point), check.js (the checks)
 dev-debug/  dev-hotfix/  dev-refactor/  dev-retro/     one SKILL.md each
 bin/cli.js  package.json                               the npx installer
 tests/  evals/  .github/workflows/ci.yml               mechanical tests, behaviour evals, CI
@@ -189,7 +189,7 @@ The workflow does not ask you to trust an agent's "done". Four layers check it w
 |---|---|---|
 | **Gate script** | plan form, no contract stubs, no open Critical/High | `scripts/dev-check.sh plan \| commit \| close` |
 | **Agent boundary** | every file a builder changed belongs to its slice | `scripts/dev-check.sh scope <slice>` |
-| **Structured evidence** | QA and review verdicts as JSON — every slice `pass` and `approve`, every pass has proof | `scripts/dev-check.sh evidence` |
+| **Structured evidence** | QA and review records as JSON — every slice, AC and signal of the plan is `pass` with a recorded run, every slice `approve`, and the record matches the current plan and code (stale otherwise) | `scripts/dev-check.sh evidence` |
 | **CI gates** | lint, typecheck, tests and the gates above on every push | install with `--ci` |
 
 After a lost session or a stuck agent, `scripts/dev-check.sh resume` rebuilds the state from files and git and names the next step — an uncommitted plan is never treated as approved.

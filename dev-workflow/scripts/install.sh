@@ -33,16 +33,23 @@ EXTRA=(); for s in dev-debug dev-hotfix dev-refactor dev-retro; do [ -f "$SRC/..
 backup() { # backup <existing path>: keep a copy under $BACKUP at the same relative path
   local rel="${1#"$DEST"/}"; mkdir -p "$BACKUP/$(dirname "$rel")"; cp -R "$1" "$BACKUP/$rel"; echo "backup $BACKUP/$rel"
 }
+linked() { # linked <path below $DEST>: true when the path or any directory above it (below $DEST) is a symlink
+  local rel="${1#"$DEST"/}" cur="$DEST" part IFS=/
+  set -f; for part in $rel; do cur="$cur/$part"; if [ -L "$cur" ]; then set +f; return 0; fi; done; set +f; return 1
+}
 put() { # put <src> <dest>
-  if [ -L "$2" ]; then echo "skip   $2 (symlink, not written through)"; return; fi
+  if linked "$2"; then echo "skip   $2 (symlink in the path, not written through)"; return; fi
   if [ -e "$2" ] && [ -z "$FORCE" ]; then echo "keep   $2"; return; fi
   if [ -e "$2" ]; then cmp -s "$1" "$2" && { echo "same   $2"; return; }; backup "$2"; fi
   mkdir -p "$(dirname "$2")"; cp "$1" "$2"; echo "copied $2"
 }
 
-mkdir -p "$DEST/tasks/qa" "$DEST/tasks/archive"
-put "$SRC/scripts/check.sh" "$DEST/scripts/dev-check.sh"; chmod +x "$DEST/scripts/dev-check.sh" 2>/dev/null || true
-[ -e "$DEST/tasks/issues.md" ] || printf '# Issue log\n\nFormat and rules: issue-log rule (.claude/rules/issue-log.md or the dev-workflow plugin rules)\n' > "$DEST/tasks/issues.md"
+if linked "$DEST/.samdev-backup" || linked "$BACKUP"; then echo "refusing: the backup folder $BACKUP is reached through a symlink" >&2; exit 1; fi
+if linked "$DEST/tasks/qa" || linked "$DEST/tasks/archive"; then echo "skip   $DEST/tasks (symlink in the path, not written through)"
+else mkdir -p "$DEST/tasks/qa" "$DEST/tasks/archive"; fi
+put "$SRC/scripts/check.sh" "$DEST/scripts/dev-check.sh"; put "$SRC/scripts/check.js" "$DEST/scripts/dev-check.js"
+linked "$DEST/scripts/dev-check.sh" || chmod +x "$DEST/scripts/dev-check.sh" 2>/dev/null || true
+linked "$DEST/tasks/issues.md" || [ -e "$DEST/tasks/issues.md" ] || printf '# Issue log\n\nFormat and rules: issue-log rule (.claude/rules/issue-log.md or the dev-workflow plugin rules)\n' > "$DEST/tasks/issues.md"
 
 if [ "$MODE" = claude ] || [ "$MODE" = all ]; then
   for f in "$SRC/agents"/*.md; do put "$f" "$DEST/.claude/agents/$(basename "$f")"; done
@@ -52,7 +59,7 @@ fi
 
 if [ "$MODE" = agy ] || [ "$MODE" = all ]; then
   P="$DEST/.agents/plugins/dev-workflow"; SK="$P/skills/dev-workflow"
-  if [ -L "$P" ]; then echo "skip   $P (symlink, not written through)"
+  if linked "$P"; then echo "skip   $P (symlink in the path, not written through)"
   elif [ -e "$P" ] && [ -z "$FORCE" ]; then
     echo "keep   $P (use --force to rebuild)"
   else

@@ -41,5 +41,5 @@ Open issues overlapping this diff: <ISS-n → still safe? | none>
 NEW ISSUE: <issue-log blocks for findings not fixed now | none>
 JSON: {"id":"<slice>","verdict":"approve|changes","findings":[{"severity":"High","issue":"ISS-n","summary":"…","at":"path:line"}]}
 ```
-The `JSON` line repeats the verdict for the gate script; Lead saves it to `tasks/qa/phase-N.review.json` as written. `approve` only with zero unfixed Critical/High.
+The `JSON` line repeats the verdict for the gate script; Lead saves it into `tasks/qa/phase-N.review.json` as written, adding `schema`, `plan_sha256` and the slice's `files_sha256` from `scripts/check.sh stamp`. `approve` only with zero unfixed Critical/High: the gate looks each Critical/High `ISS-n` up in `tasks/issues.md` and fails unless it is `fixed` with a `- Verified:` line.
 Lead fixes Critical/High before commit; Medium/Low not fixed now become `ISS-n` in `tasks/issues.md`.

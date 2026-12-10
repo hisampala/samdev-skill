@@ -1,0 +1,397 @@
+#!/usr/bin/env node
+// Mechanical gate checks for dev-workflow. Run through check.sh / dev-check.sh from the project root.
+// Usage: check.sh <mode> [options]
+//   plan              Goal blocks, slices, path syntax, overlap between slices, dependencies
+//   commit            plan checks + no CONTRACT-STUB left in source
+//   close             commit checks + no open Critical/High issue + structured evidence (required)
+//   scope <slice>     every changed file belongs to the slice (Files + Generated); protected files untouched
+//   evidence          tasks/qa/phase-N.result.json and phase-N.review.json cover the plan and are current
+//   stamp             print the evidence skeleton for the phase: ids from the plan, plan hash, file hashes
+//   resume            print where the phase stands; never fails
+// Options: --plan <file>  --issues <file>  --todo <file>  --phase <N>  --base <git-ref> (scope, default HEAD)
+//          --allow <glob> (scope, repeatable)  --strict-size (plan: oversize slice fails instead of warns)
+// Exit 0 = clean, 1 = at least one FAIL or any internal error, 2 = usage error. WARN never fails.
+'use strict';
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+let FAILS = 0, MODE = 'plan';
+const fail = m => { console.log('FAIL  ' + m); FAILS++; };
+const ok = m => console.log('ok    ' + m);
+const warn = m => console.log('WARN  ' + m);
+const usage = m => { console.error(m); process.exit(2); };
+// Fail closed: a bug or an unexpected input in this script is a failed gate, never a clean one.
+process.on('uncaughtException', e => { console.log('FAIL  internal error in the gate script: ' + (e && e.message || e)); console.log(`check ${MODE}: 1 problem(s)`); process.exit(1); });
+const finish = () => { if (FAILS === 0) { console.log(`check ${MODE}: clean`); process.exit(0); } console.log(`check ${MODE}: ${FAILS} problem(s)`); process.exit(1); };
+
+// ---------- arguments ----------
+const argv = process.argv.slice(2);
+if (argv.length && !argv[0].startsWith('-')) MODE = argv.shift();
+const O = { plan: 'tasks/plan.md', issues: 'tasks/issues.md', todo: 'tasks/todo.md', phase: '', base: 'HEAD', allow: [], slice: '', strict: false };
+while (argv.length) {
+  const a = argv.shift();
+  const val = () => { if (!argv.length) usage(`usage: ${a} needs a value`); return argv.shift(); };
+  if (a === '--plan') O.plan = val(); else if (a === '--issues') O.issues = val(); else if (a === '--todo') O.todo = val();
+  else if (a === '--phase') O.phase = val(); else if (a === '--base') O.base = val(); else if (a === '--allow') O.allow.push(val());
+  else if (a === '--slice') O.slice = val(); else if (a === '--strict-size') O.strict = true;
+  else if (a === '--require-evidence') { /* kept for old callers: close always requires evidence now */ }
+  else if (a.startsWith('-')) usage(`unknown arg: ${a}`);
+  else if (MODE === 'scope' && !O.slice) O.slice = a; else usage(`unknown arg: ${a}`);
+}
+if (!['plan', 'commit', 'close', 'scope', 'evidence', 'stamp', 'resume'].includes(MODE)) usage('usage: check.sh [plan|commit|close|scope <slice>|evidence|stamp|resume]');
+
+// ---------- paths: one resolver for plan, scope and evidence ----------
+// Pattern language (documented in references/paths.md):
+//   exact path `src/a.ts` · directory `src/lib/` (everything below) · `*` and `?` inside one segment ·
+//   `**` across segments · `{a,b}` lists, nested allowed. Always relative to the project root, `/` separators.
+function badPath(p) {
+  if (!p || !p.trim()) return 'empty';
+  if (/[\0\n\r]/.test(p)) return 'control character';
+  if (p.includes('\\')) return 'backslash (use /)';
+  if (p.startsWith('/') || p.startsWith('~') || /^[A-Za-z]:/.test(p)) return 'absolute path';
+  if (p.split('/').some(s => s === '..')) return 'path traversal (..)';
+  return '';
+}
+function braces(p) { // `a/{b,c{d,e}}.x` -> every combination; throws on unbalanced braces
+  const i = p.indexOf('{');
+  if (i < 0) { if (p.includes('}')) throw new Error('unbalanced }'); return [p]; }
+  if (p.slice(0, i).includes('}')) throw new Error('unbalanced }');
+  let d = 0, j = -1;
+  for (let k = i; k < p.length; k++) { if (p[k] === '{') d++; else if (p[k] === '}' && --d === 0) { j = k; break; } }
+  if (j < 0) throw new Error('unbalanced {');
+  const parts = []; let cur = '', dd = 0;
+  for (const ch of p.slice(i + 1, j)) { if (ch === '{') dd++; if (ch === '}') dd--; if (ch === ',' && dd === 0) { parts.push(cur); cur = ''; } else cur += ch; }
+  parts.push(cur);
+  const out = [];
+  for (const part of parts) for (const mid of braces(part)) for (const rest of braces(p.slice(j + 1))) out.push(p.slice(0, i) + mid + rest);
+  return out;
+}
+const norm = p => p.replace(/^(\.\/)+/, '').replace(/\/{2,}/g, '/');
+function expand(p) { // -> { list, error }
+  const why = badPath(p); if (why) return { list: [], error: why };
+  try { const list = braces(norm(p)); const bad = list.map(badPath).find(Boolean); return bad ? { list: [], error: bad } : { list, error: '' }; }
+  catch (e) { return { list: [], error: e.message }; }
+}
+const isGlob = p => /[*?]/.test(p);
+const rxCache = new Map();
+function rx(p) { // one expanded pattern -> RegExp over a normalized relative path
+  if (rxCache.has(p)) return rxCache.get(p);
+  let s = '', dir = p.endsWith('/');
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '*' && p[i + 1] === '*') { if (p[i + 2] === '/') { s += '(?:.*/)?'; i += 2; } else { s += '.*'; i += 1; } }
+    else if (c === '*') s += '[^/]*';
+    else if (c === '?') s += '[^/]';
+    else s += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  const r = new RegExp('^' + s + (dir ? '.*' : '') + '$'); rxCache.set(p, r); return r;
+}
+const matches = (patterns, file) => patterns.some(p => rx(p).test(file));
+function mayOverlap(a, b) { // can one path satisfy both expanded patterns? Exact for literals; conservative for two globs.
+  const da = a.endsWith('/'), db = b.endsWith('/'), ga = isGlob(a), gb = isGlob(b);
+  if (!ga && !gb) { if (da && db) return a.startsWith(b) || b.startsWith(a); if (da) return b.startsWith(a); if (db) return a.startsWith(b); return a === b; }
+  if (!ga && !da) return rx(b).test(a);
+  if (!gb && !db) return rx(a).test(b);
+  const pre = p => { const i = p.search(/[*?]/); return i < 0 ? p : p.slice(0, i); };
+  const suf = p => p.endsWith('/') ? '' : p.slice(Math.max(p.lastIndexOf('*'), p.lastIndexOf('?')) + 1);
+  const pa = pre(a), pb = pre(b), sa = suf(a), sb = suf(b);
+  if (!(pa.startsWith(pb) || pb.startsWith(pa))) return false;
+  if (sa && sb && !(sa.endsWith(sb) || sb.endsWith(sa))) return false;
+  return true;
+}
+
+// ---------- plan ----------
+const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+const ticks = t => { const out = []; let m; const r = /`([^`]+)`/g; while ((m = r.exec(t))) out.push(m[1]); return out; };
+function parsePlan(text) {
+  const lines = text.split('\n'), plan = { goals: [], slices: [], phases: [] };
+  let goal = null, slice = null, phase = null;
+  const endSlice = n => { if (slice) { slice.end = n; slice = null; } };
+  lines.forEach((line, i) => {
+    const head = /^#{1,3} /.test(line), isGoal = /^## (Goal|เป้าหมาย)/.test(line);
+    if (head) { if (goal) goal = null; endSlice(i); }
+    const ph = /^# Plan Phase (\d+)/.exec(line);
+    if (ph) { if (phase) phase.end = i; phase = { n: ph[1], start: i, end: lines.length }; plan.phases.push(phase); }
+    if (isGoal) { goal = { line: i + 1, start: i, end: lines.length, signals: 0, ng: false, mb: false, phase: phase ? phase.n : '' }; plan.goals.push(goal); return; }
+    if (goal) { goal.end = i + 1; if (/^\s+\d+\. /.test(line)) goal.signals++; if (/Not this round|ไม่ใช่เป้าหมาย/.test(line)) goal.ng = true; if (/Must not break|ห้ามเสีย/.test(line)) goal.mb = true; }
+    const sl = /^### (\d+\.\d+)(?![\d.])/.exec(line);
+    if (sl) { slice = { id: sl[1], phase: sl[1].split('.')[0], title: line, start: i, end: lines.length, files: [], generated: [], deps: [], acs: [], hasFiles: false,
+        goal: plan.goals[plan.goals.length - 1] || null, signals: (line.match(/#\d+/g) || []).map(s => +s.slice(1)), namesSignal: /signals? #\d/.test(line) }; plan.slices.push(slice); return; }
+    if (!slice) return;
+    if (/\*\*Files/.test(line)) { slice.hasFiles = true; slice.files.push(...ticks(line)); }
+    else if (/\*\*Generated/.test(line)) slice.generated.push(...ticks(line));
+    else if (/\*\*Deps/.test(line)) slice.deps.push(...(line.match(/(?<![\w.])\d+\.\d+(?![\w.])/g) || []));
+    else if (/^\s*[-*]\s+\**AC-\d+/.test(line) || /\*\*AC[^*]*\*\*/.test(line)) for (const a of line.match(/\bAC-\d+\b/g) || []) if (!slice.acs.includes(a)) slice.acs.push(a);
+  });
+  plan.lines = lines; return plan;
+}
+const patternsOf = s => [...s.files, ...s.generated].flatMap(p => expand(p).list);
+function phaseOf(plan) { if (O.phase) return String(O.phase); return plan.phases.length ? plan.phases[plan.phases.length - 1].n : ''; }
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+function planHash(plan, ph) { // the text that defines scope: the phase's Goal block and every slice block. Other prose may change freely.
+  const parts = [];
+  for (const g of plan.goals) if (g.phase === ph) parts.push(plan.lines.slice(g.start, g.end).join('\n'));
+  for (const s of plan.slices) if (s.phase === ph) parts.push(plan.lines.slice(s.start, s.end).join('\n'));
+  return sha(parts.map(t => t.replace(/[ \t]+$/gm, '').trim()).join('\n\u0000\n'));
+}
+function checkPlan() {
+  const text = read(O.plan); if (text === null) { fail(`${O.plan} not found`); return null; }
+  const plan = parsePlan(text), ids = plan.slices.map(s => s.id), seen = new Set();
+  for (const g of plan.goals) {
+    if (g.signals < 2 || g.signals > 4) fail(`Goal block at line ${g.line} has ${g.signals} signals (need 2-4)`);
+    if (!g.ng) fail(`Goal block at line ${g.line} lacks: Not this round`);
+    if (!g.mb) fail(`Goal block at line ${g.line} lacks: Must not break`);
+  }
+  for (const s of plan.slices) {
+    if (seen.has(s.id)) fail(`slice id ${s.id} appears more than once`); seen.add(s.id);
+    if (!s.namesSignal) fail(`slice names no signal: ${s.title}`);
+    else if (s.goal && s.goal.signals) for (const v of s.signals) if (v < 1 || v > s.goal.signals) fail(`slice names signal #${v} but its Goal has ${s.goal.signals}: ${s.title}`);
+    if (!s.hasFiles) fail(`slice has no Files line: ${s.title}`);
+    for (const p of [...s.files, ...s.generated]) { const e = expand(p).error; if (e) fail(`slice ${s.id}: bad path \`${p}\`: ${e}`); }
+    for (const d of s.deps) {
+      if (d === s.id) fail(`slice ${s.id} depends on itself`);
+      else if (!ids.includes(d) && d.split('.')[0] === s.phase) fail(`slice ${s.id} depends on ${d}, which is not in the plan`);
+    }
+    const nf = s.files.flatMap(p => expand(p).list).length;
+    if (nf > 5 || s.acs.length > 3) (O.strict ? fail : warn)(`slice ${s.id} is large: ${nf} file entr${nf === 1 ? 'y' : 'ies'}, ${s.acs.length} AC(s) (guide: 1-5 files, at most 3 ACs); split it or accept the cost`);
+  }
+  ok(`${plan.goals.length} Goal block(s), ${plan.slices.length} slice(s)`);
+  if (!plan.goals.length) fail('no Goal block');
+  if (!plan.slices.length) fail('no slices (### N.x headings)');
+  // dependencies: cycle detection, then transitive closure for the overlap rule
+  const by = new Map(plan.slices.map(s => [s.id, s])), state = new Map();
+  const visit = (id, trail) => {
+    if (state.get(id) === 2) return; if (state.get(id) === 1) { fail(`dependency cycle: ${[...trail.slice(trail.indexOf(id)), id].join(' -> ')}`); return; }
+    state.set(id, 1); for (const d of by.get(id).deps) if (by.has(d) && d !== id) visit(d, [...trail, id]); state.set(id, 2);
+  };
+  for (const id of by.keys()) visit(id, []);
+  const reach = new Map(); const closure = id => { if (reach.has(id)) return reach.get(id); const r = new Set(); reach.set(id, r);
+    for (const d of by.get(id).deps) if (by.has(d) && d !== id) { r.add(d); for (const x of closure(d)) r.add(x); } return r; };
+  let overlaps = 0;
+  for (let a = 0; a < plan.slices.length; a++) for (let b = a + 1; b < plan.slices.length; b++) {
+    const x = plan.slices[a], y = plan.slices[b];
+    if (x.phase !== y.phase || x.id === y.id || closure(x.id).has(y.id) || closure(y.id).has(x.id)) continue;
+    const hit = new Set();
+    for (const p of x.files.flatMap(f => expand(f).list)) for (const q of y.files.flatMap(f => expand(f).list)) if (mayOverlap(p, q)) hit.add(p === q ? p : `${p} and ${q}`);
+    for (const h of hit) { overlaps++; fail(`${h.includes(' and ') ? 'paths in two slices can overlap' : 'file in two slices'} with no Deps between them: ${h} -> ${x.id} and ${y.id}`); }
+  }
+  if (!overlaps) ok('no unordered file overlap inside a phase');
+  return plan;
+}
+
+// ---------- files, git, stubs, issues ----------
+const git = args => spawnSync('git', ['-c', 'core.quotePath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+const inRepo = () => git(['rev-parse', '--git-dir']).status === 0;
+const SKIP_DIRS = new Set(['node_modules', 'tasks', 'docs', 'dist', 'vendor', 'qa-captures']);
+function walk(dir, out, skip) { // relative paths below cwd; dot entries and skip dirs left out; symlinks never followed
+  for (const e of fs.readdirSync(dir || '.', { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue; const p = dir ? dir + '/' + e.name : e.name;
+    if (e.isSymbolicLink()) continue;
+    if (e.isDirectory()) { if (!skip.has(e.name)) walk(p, out, skip); } else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
+function projectFiles() { // tracked + untracked-not-ignored when in git, else a plain walk
+  if (inRepo()) { const r = git(['ls-files', '-co', '--exclude-standard', '-z']); if (r.status !== 0) throw new Error('git ls-files failed: ' + r.stderr.trim());
+    return r.stdout.split('\0').filter(Boolean); }
+  return walk('', [], new Set(['node_modules']));
+}
+function filesHash(patterns) { // content hash of every existing file the patterns cover
+  const rows = [];
+  for (const f of projectFiles().sort()) { if (!matches(patterns, f)) continue; let st; try { st = fs.lstatSync(f); } catch { continue; }
+    rows.push(f + '\0' + (st.isSymbolicLink() ? 'link:' + fs.readlinkSync(f) : st.isFile() ? sha(fs.readFileSync(f)) : 'other')); }
+  return sha(rows.join('\n'));
+}
+function stubs() {
+  const out = [], own = new Set(['check.sh', 'check.js', 'dev-check.sh', 'dev-check.js']);
+  for (const f of walk('', [], SKIP_DIRS)) {
+    if (f.endsWith('.md') || own.has(path.basename(f))) continue;
+    let st; try { st = fs.statSync(f); } catch { continue; } if (st.size > 2 * 1024 * 1024) continue;
+    const buf = fs.readFileSync(f); if (buf.subarray(0, 8000).includes(0)) continue;
+    buf.toString('utf8').split('\n').forEach((l, i) => { if (l.includes('CONTRACT-STUB(')) out.push(`${f}:${i + 1}:${l}`.slice(0, 160)); });
+  }
+  return out;
+}
+function issues() { // -> { text, open, bad[], byId }
+  const text = read(O.issues); if (text === null) return null;
+  const lines = text.split('\n'), byId = new Map(); let cur = null;
+  lines.forEach((l, i) => { const m = /^### (ISS-\d+) · .* · ([^·]+)$/.exec(l);
+    if (m) { cur = { id: m[1], line: i + 1, head: l, status: m[2].trim(), severity: (/· (Critical|High|Medium|Low) ·/.exec(l) || [])[1] || '', verified: false }; byId.set(m[1], cur); }
+    else if (/^#{1,3} /.test(l)) cur = null; else if (cur && /^\s*-\s*Verified:\s*\S/.test(l)) cur.verified = true; });
+  return { byId, open: lines.filter(l => /· open$/.test(l)).length, bad: lines.map((l, i) => [i + 1, l]).filter(([, l]) => /· (Critical|High) · open$/.test(l)) };
+}
+
+// ---------- evidence (schema 2) ----------
+const VERDICT_AC = ['pass', 'fail', 'blocked', 'not_tested'], VERDICT_SLICE = ['pass', 'fail', 'blocked'];
+function expected(plan, ph) {
+  const slices = plan.slices.filter(s => s.phase === ph), goal = plan.goals.filter(g => g.phase === ph).pop() || (slices[0] && slices[0].goal) || null;
+  return { slices, signals: goal ? goal.signals : 0, planHash: planHash(plan, ph), hashOf: s => filesHash(patternsOf(s)), phaseHash: () => filesHash(slices.flatMap(patternsOf)) };
+}
+function insideProject(p) { // existing file whose real path stays below the project root
+  if (typeof p !== 'string' || badPath(p)) return false;
+  try { const root = fs.realpathSync('.'), real = fs.realpathSync(p); return real === root || real.startsWith(root + path.sep); } catch { return false; }
+}
+function runsOk(runs, where) { // at least one recorded execution, the last one green, each with command, exit code and time
+  if (!Array.isArray(runs) || !runs.length) { fail(`${where} is "pass" with no recorded run (need runs: [{cmd, exit, at}])`); return; }
+  runs.forEach((r, i) => {
+    if (!r || typeof r !== 'object') { fail(`${where} run ${i + 1} is not an object`); return; }
+    if (typeof r.cmd !== 'string' || !r.cmd.trim()) fail(`${where} run ${i + 1} has no cmd`);
+    if (!Number.isInteger(r.exit)) fail(`${where} run ${i + 1} has no integer exit code`);
+    if (typeof r.at !== 'string' || Number.isNaN(Date.parse(r.at))) fail(`${where} run ${i + 1} has no valid time (at)`);
+  });
+  const last = runs[runs.length - 1]; if (last && Number.isInteger(last.exit) && last.exit !== 0) fail(`${where} is "pass" but its last run exited ${last.exit}`);
+}
+function loadJson(f) { const t = read(f); if (t === null) { fail(`${f} missing`); return null; }
+  let d; try { d = JSON.parse(t); } catch (e) { fail(`${f} is not valid JSON: ${e.message}`); return null; }
+  if (!d || typeof d !== 'object' || Array.isArray(d)) { fail(`${f} must be a JSON object`); return null; } return d; }
+function header(d, f, ph, exp) {
+  if (d.schema !== 2) fail(`${f}: schema is ${JSON.stringify(d.schema)}; this gate reads evidence schema 2 (run: check.sh stamp, see references/evidence.md)`);
+  if (String(d.phase) !== ph) fail(`${f}: phase is ${d.phase}, plan phase is ${ph}`);
+  if (d.plan_sha256 !== exp.planHash) fail(`${f}: plan_sha256 does not match the current plan (Goal or slices changed after this evidence was written): stale`);
+  if (!Array.isArray(d.slices)) { fail(`${f}: slices must be an array`); return null; }
+  const by = new Map(), want = new Set(exp.slices.map(s => s.id));
+  d.slices.forEach((s, i) => {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string') { fail(`${f}: slices[${i}] is not an object with an id`); return; }
+    if (by.has(s.id)) { fail(`${f}: slice ${s.id} is listed more than once`); return; }
+    if (!want.has(s.id)) { fail(`${f}: slice ${s.id} is not in the plan for phase ${ph}`); return; }
+    by.set(s.id, s); });
+  return by;
+}
+function evidence() {
+  const text = read(O.plan); if (text === null) { fail(`${O.plan} not found`); return; }
+  const plan = parsePlan(text), ph = phaseOf(plan);
+  if (!ph) { fail(`no '# Plan Phase N' heading in ${O.plan} (or pass --phase)`); return; }
+  const qr = `tasks/qa/phase-${ph}.result.json`, rr = `tasks/qa/phase-${ph}.review.json`;
+  if (!fs.existsSync(qr) && !fs.existsSync(rr)) { fail(`no structured evidence: ${qr} and ${rr} are missing`); return; }
+  const exp = expected(plan, ph); if (!exp.slices.length) { fail(`plan has no slices for phase ${ph}`); return; }
+  const stale = (got, s, f) => { if (got !== exp.hashOf(s)) fail(`${f}: slice ${s.id} files_sha256 does not match the files on disk (code changed after this evidence was written): stale`); };
+  const q = loadJson(qr);
+  if (q) { const by = header(q, qr, ph, exp);
+    if (by) for (const s of exp.slices) { const e = by.get(s.id); if (!e) { fail(`${qr}: no result for slice ${s.id}`); continue; }
+      if (!VERDICT_SLICE.includes(e.verdict)) fail(`${qr}: slice ${s.id} has an unknown verdict ${JSON.stringify(e.verdict)}`);
+      else if (e.verdict !== 'pass') fail(`${qr}: slice ${s.id} verdict is ${JSON.stringify(e.verdict)} (need "pass")`);
+      stale(e.files_sha256, s, qr);
+      if (!Array.isArray(e.acs)) { fail(`${qr}: slice ${s.id} acs must be an array`); continue; }
+      const got = new Map();
+      e.acs.forEach((a, i) => { const w = `${qr}: slice ${s.id} ${a && a.id || 'acs[' + i + ']'}`;
+        if (!a || typeof a !== 'object' || typeof a.id !== 'string') { fail(`${w} is not an object with an id`); return; }
+        if (got.has(a.id)) { fail(`${w} is listed more than once`); return; }
+        if (s.acs.length && !s.acs.includes(a.id)) { fail(`${w} is not an AC of this slice in the plan`); return; }
+        got.set(a.id, a);
+        if (!VERDICT_AC.includes(a.verdict)) fail(`${w} has an unknown verdict ${JSON.stringify(a.verdict)}`);
+        else if (a.verdict === 'pass') runsOk(a.runs, w);
+        else fail(`${w} is ${a.verdict}${a.reason ? ' (' + String(a.reason).slice(0, 80) + ')' : ''}: every AC must be "pass" to close`);
+        for (const p of [].concat(a.evidence || [])) if (!insideProject(p)) fail(`${w} evidence file is missing or outside the project: ${p}`); });
+      if (!s.acs.length && !got.size) fail(`${qr}: slice ${s.id} lists no ACs`);
+      for (const id of s.acs) if (!got.has(id)) fail(`${qr}: slice ${s.id} has no result for ${id}`); }
+    if (!Array.isArray(q.signals)) fail(`${qr}: signals must be an array`);
+    else { const seen = new Set();
+      q.signals.forEach((g, i) => { const w = `${qr}: signal #${g && g.n}`;
+        if (!g || typeof g !== 'object' || !Number.isInteger(g.n)) { fail(`${qr}: signals[${i}] is not an object with a number n`); return; }
+        if (seen.has(g.n)) { fail(`${w} is listed more than once`); return; }
+        if (g.n < 1 || g.n > exp.signals) { fail(`${w} is not a signal of the Goal (it has ${exp.signals})`); return; }
+        seen.add(g.n);
+        if (g.verdict !== 'pass') fail(`${w} verdict is ${JSON.stringify(g.verdict)} (need "pass")`); else runsOk(g.runs, w); });
+      for (let n = 1; n <= exp.signals; n++) if (!seen.has(n)) fail(`${qr}: no result for signal #${n}`);
+      if (q.files_sha256 !== exp.phaseHash()) fail(`${qr}: files_sha256 does not match the phase files on disk (code changed after the signals were checked): stale`); }
+    ok(`${qr}: ${exp.slices.length} slice(s), ${exp.signals} signal(s) read`); }
+  const r = loadJson(rr);
+  if (r) { const by = header(r, rr, ph, exp), log = issues();
+    if (by) for (const s of exp.slices) { const e = by.get(s.id); if (!e) { fail(`${rr}: no review for slice ${s.id}`); continue; }
+      if (e.verdict !== 'approve') fail(`${rr}: slice ${s.id} verdict is ${JSON.stringify(e.verdict)} (need "approve")`);
+      stale(e.files_sha256, s, rr);
+      if (e.findings !== undefined && !Array.isArray(e.findings)) { fail(`${rr}: slice ${s.id} findings must be an array`); continue; }
+      for (const f of e.findings || []) {
+        if (!f || !['Critical', 'High', 'Medium', 'Low'].includes(f.severity) || !String(f.summary || '').trim()) { fail(`${rr}: slice ${s.id} has a finding without a valid severity or summary`); continue; }
+        if (f.severity !== 'Critical' && f.severity !== 'High') continue;
+        if (!/^ISS-\d+$/.test(f.issue || '')) { fail(`${rr}: slice ${s.id} ${f.severity} finding has no ISS-n id`); continue; }
+        const it = log && log.byId.get(f.issue);
+        if (!it) fail(`${rr}: slice ${s.id} ${f.severity} finding ${f.issue} is not in ${O.issues}`);
+        else if (!/^(fixed|invalid)\b/.test(it.status)) fail(`${rr}: slice ${s.id} ${f.severity} finding ${f.issue} is "${it.status}" in ${O.issues} (need fixed)`);
+        else if (it.status.startsWith('fixed') && !it.verified) fail(`${rr}: slice ${s.id} ${f.severity} finding ${f.issue} is fixed but has no "- Verified:" line`);
+      } }
+    ok(`${rr}: ${exp.slices.length} slice(s) read`); }
+}
+function stamp() { // skeleton QA and reviewer fill in: ids and hashes come from the plan and the files, not from memory
+  const text = read(O.plan); if (text === null) usage(`usage: ${O.plan} not found`);
+  const plan = parsePlan(text), ph = phaseOf(plan); if (!ph) usage(`usage: no '# Plan Phase N' heading in ${O.plan} (or pass --phase)`);
+  const exp = expected(plan, ph);
+  console.log(JSON.stringify({ schema: 2, phase: ph, plan_sha256: exp.planHash, files_sha256: exp.phaseHash(),
+    slices: exp.slices.map(s => ({ id: s.id, files_sha256: exp.hashOf(s), acs: s.acs })), signals: exp.signals }, null, 2));
+  process.exit(0);
+}
+
+// ---------- modes ----------
+if (MODE === 'stamp') stamp();
+
+if (MODE === 'scope') {
+  if (!O.slice) usage('usage: check.sh scope <slice-id> [--base <ref>] [--allow <glob>]');
+  const allow = [];
+  for (const a of O.allow) { const e = expand(a); if (e.error) usage(`usage: --allow ${a}: ${e.error}`);
+    for (const p of e.list) { if (/^[*?\/.]*$/.test(p)) usage(`usage: --allow ${a} matches every file; name the paths`); allow.push(p); } }
+  if (!inRepo()) { fail('not a git repository'); finish(); }
+  const text = read(O.plan); if (text === null) { fail(`${O.plan} not found`); finish(); }
+  const plan = parsePlan(text), found = plan.slices.filter(s => s.id === O.slice);
+  if (found.length > 1) fail(`slice id ${O.slice} appears more than once in ${O.plan}`);
+  const s = found[0], own = [];
+  if (!s || !s.files.length) fail(`slice ${O.slice} not found in ${O.plan} or it lists no files`);
+  else for (const p of [...s.files, ...s.generated]) { const e = expand(p); if (e.error) fail(`slice ${s.id}: bad path \`${p}\`: ${e.error}`); else own.push(...e.list); }
+  const d = git(['diff', '--name-only', '-z', O.base]); if (d.status !== 0) { fail(`git diff against ${O.base} failed: ${d.stderr.trim().split('\n')[0]}`); finish(); }
+  const u = git(['ls-files', '--others', '--exclude-standard', '-z']); if (u.status !== 0) { fail('git ls-files failed'); finish(); }
+  const changed = [...new Set([...d.stdout.split('\0'), ...u.stdout.split('\0')].filter(Boolean))].sort();
+  // Files that record decisions and verdicts. A dev agent never edits them; the Lead allows them by name when it runs the gate after QA.
+  const protectedPaths = [norm(O.plan), norm(O.todo), 'tasks/qa/', 'tasks/approvals/'], root = fs.realpathSync('.');
+  let n = 0;
+  for (const f of changed) {
+    if (matches(protectedPaths, f)) { if (matches(allow, f)) continue; fail(`protected file changed: ${f} (plan, todo, QA results and approvals are not a dev agent's to edit)`); continue; }
+    if (f.startsWith('tasks/') || f.startsWith('qa-captures/')) continue;
+    try { if (fs.lstatSync(f).isSymbolicLink()) { const real = fs.realpathSync(f); if (!(real + path.sep).startsWith(root + path.sep)) { fail(`symlink leaves the project: ${f}`); continue; } } } catch { /* deleted file */ }
+    if (matches(own, f) || matches(allow, f)) n++; else fail(`outside slice ${O.slice}: ${f}`);
+  }
+  if (allow.length) console.log(`note  --allow in use: ${allow.join(', ')}`);
+  if (FAILS === 0) ok(`${n} changed file(s), all inside slice ${O.slice}`);
+  finish();
+}
+
+if (MODE === 'evidence') { evidence(); finish(); }
+
+if (MODE === 'resume') {
+  // Recovery after a lost session or a stuck agent: rebuild state from files and git, guess nothing.
+  console.log('== dev-workflow state ==');
+  const text = read(O.plan);
+  if (text === null) { console.log(`plan      none (${O.plan} missing)`); console.log('next      L1: write the plan (Goal block first)'); process.exit(0); }
+  const plan = parsePlan(text), ph = phaseOf(plan);
+  console.log(`plan      ${O.plan}  phase ${ph || '?'}  ${(text.split('\n').find(l => /^Mode:/.test(l)) || 'Mode: (not set)')}`);
+  const ids = plan.slices.filter(s => s.phase === (ph || '0')).map(s => s.id), todo = read(O.todo) || '';
+  const done = ids.filter(id => new RegExp('^- \\[[xX]\\] ' + id.replace('.', '\\.') + '( |$)', 'm').test(todo)), pend = ids.filter(id => !done.includes(id));
+  console.log(`slices    ${ids.length} total · done: ${done.join(' ') || 'none'} · pending: ${pend.join(' ') || 'none'}`);
+  const next = pend[0]; let approved = false, src = [];
+  if (inRepo()) {
+    approved = git(['ls-files', '--error-unmatch', O.plan]).status === 0 && git(['status', '--porcelain', '--', O.plan]).stdout.trim() === '';
+    const dirty = [...new Set([...git(['diff', '--name-only', '-z', O.base]).stdout.split('\0'), ...git(['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0')].filter(Boolean))].sort();
+    src = dirty.filter(f => !/^(tasks\/|qa-captures\/)/.test(f));
+    console.log(`git       ${git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim()} · last: ${git(['log', '-1', '--format=%h %s']).stdout.trim().slice(0, 70)}`);
+    console.log(`changes   ${dirty.length} uncommitted file(s), ${src.length} outside tasks/`);
+    for (const f of src.slice(0, 8)) console.log('            ' + f);
+  } else console.log('git       not a repository');
+  const st = stubs(); console.log(`stubs     ${st.length} CONTRACT-STUB line(s)`); for (const l of st.slice(0, 5)) console.log('            ' + l);
+  for (const f of [`tasks/qa/phase-${ph}.md`, `tasks/qa/phase-${ph}.result.json`, `tasks/qa/phase-${ph}.review.json`]) if (fs.existsSync(f)) console.log(`evidence  ${f}`);
+  const is = issues(); if (is) console.log(`issues    ${is.open} open, ${is.bad.length} Critical/High`);
+  if (!approved) console.log('next      plan is not committed: treat it as NOT approved. Show it and wait for go (L2).');
+  else if (src.length && next) console.log(`next      slice ${next} looks in flight (uncommitted source). Run: check.sh scope ${next}, then finish QA and review. Do not re-dispatch the dev agent before reading its diff.`);
+  else if (src.length) console.log('next      uncommitted source with every slice ticked: find its owner before touching it.');
+  else if (st.length) console.log(`next      contract stubs present and tree clean: slice ${next || '?'} is at the contract stage, dispatch its dev agents.`);
+  else if (next) console.log(`next      start slice ${next} (approved plan, clean tree).`);
+  else console.log('next      every slice ticked: run check.sh close, then Phase close.');
+  process.exit(0);
+}
+
+// plan | commit | close
+checkPlan();
+if (MODE !== 'plan') { const st = stubs(); if (st.length) for (const l of st) fail(`stub left: ${l}`); else ok('no CONTRACT-STUB in source'); }
+{ const is = issues();
+  if (!is) warn(`${O.issues} not found`);
+  else if (is.bad.length) for (const [n, l] of is.bad) (MODE === 'close' ? fail : warn)(`open Critical/High: ${n}:${l}`);
+  else ok(`${is.open} open issues, none Critical/High`); }
+if (MODE === 'close') evidence();
+finish();

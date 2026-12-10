@@ -39,7 +39,7 @@ expected: <what AC/goal requires>
 ```
 
 ## Structured result (always, PASS or FAIL)
-Write or update `tasks/qa/phase-N.result.json` — one entry per slice walked, one per goal signal. The gate script reads it, so the JSON must say exactly what the prose says: `verdict` is `pass` or `fail` for slices and signals; an AC is `pass` (with `proof`: test path, spec path or walk name), `fail`, or `not_walked` (with `reason`). Never write `pass` for something not run. Shape: `references/evidence.md` in the dev-workflow skill.
+Write or update `tasks/qa/phase-N.result.json` (schema 2, [references/evidence.md](../references/evidence.md)). Start from `scripts/check.sh stamp`: it prints the slice ids, AC ids, signal count and hashes; copy them, never retype them. Per AC and per signal record `verdict` (`pass` · `fail` · `blocked` · `not_tested`) and, for a pass, every real execution as a `run`: the exact command or named walk, its exit code, the finish time. No run, no pass. Stamp again after the last test, so the hashes match the code you tested. The JSON must say exactly what the prose says.
 
 ## Reply (short; full AC table goes in tasks/qa/phase-N.md)
 ```

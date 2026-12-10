@@ -27,6 +27,7 @@ Mode: solo | team — <one-line reason>
 - **AC-1:** <Given/When/Then or observable statement>
 - **Contract:** `POST /api/<ctx>/<thing>` body `{…}` → `{ data, meta }` | `{ error: { code, message, fields? } }`
 - **Files (exclusive):** `path/a.ts`, `path/b.ts`
+- **Generated:** `path/gen/**`   ← only when the slice runs a generator; omit otherwise
 - **Deps:** —
 - **Verify:** lint + typecheck <pkg> · test <file>
 - **Issues:** checked, no overlap | ISS-n fixed first in N.0
