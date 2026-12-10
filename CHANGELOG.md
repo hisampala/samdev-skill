@@ -28,6 +28,7 @@ The hardening work of [docs/audit.md](docs/audit.md), phases 1–8. Breaking cha
 - New `tests/pack.sh`, run in CI: package contents, a byte-identical second pack, install from the tarball, and upgrade over the last published version with the project's edit kept in the backup.
 - The agy plugin manifest carries the package version instead of a fixed `1.0.0`.
 - **Behaviour change:** a project that already has rule files of its own in `.claude/rules/` no longer gets the generic rule files (frontend, security, ui-copy, stack rules) beside them. `--rules` adds them, `--no-rules` never installs them. The two rules the workflow reads (issue-log, qa-captures) are always installed (M11).
+- `--force` no longer replaces a rule file the project edited; `--rules --force` does, with a backup. Found when a forced upgrade replaced two projects' own `issue-log` and `qa-captures` rules.
 - A number inside a bracketed note on a `Deps` line is no longer read as a slice id (L2).
 
 ### Evals (phase 6b)

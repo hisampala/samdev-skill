@@ -277,7 +277,7 @@ t "force: overwrites and reports backup"      0 "backup .*\.samdev-backup" node 
 t "force: skill restored to package copy"     0 "-"                      cmp -s "$ROOT/dev-workflow/SKILL.md" "$P/.claude/skills/dev-workflow/SKILL.md"
 t "force: edited skill kept in backup"        0 "project note"           sh -c "cat '$P'/.samdev-backup/*/.claude/skills/dev-workflow/SKILL.md"
 t "force: local-only file kept in backup"     0 "mine"                   sh -c "cat '$P'/.samdev-backup/*/.claude/skills/dev-workflow/local.md"
-t "force: edited rule kept in backup"         0 "# tuned"                sh -c "cat '$P'/.samdev-backup/*/.claude/rules/api.md"
+t "force: edited rule is kept in place"       0 "# tuned"                cat "$P/.claude/rules/api.md"   # --force alone no longer replaces a rule the project edited
 t "force: unchanged files are not backed up"  1 "-"                      sh -c "test -e '$P'/.samdev-backup/*/.claude/agents"
 L="$TMP/l"; mkdir -p "$L/.claude/skills" "$TMP/elsewhere/dev-debug"; echo keep > "$TMP/elsewhere/dev-debug/SKILL.md"; ln -s "$TMP/elsewhere/dev-debug" "$L/.claude/skills/dev-debug"
 t "safe: symlinked skill is skipped"          0 "skip .*dev-debug .symlink" node "$CLI" "$L" --skills-only --force
@@ -558,6 +558,12 @@ t "M11 install: workflow rules are still installed"   0 "-" test -f "$RU/.claude
 t "M11 install: generic rules were not added"         1 "-" test -e "$RU/.claude/rules/security.md" -o -e "$RU/.claude/rules/code-style.md" -o -e "$RU/.claude/rules/ui-copy.md"
 t "M11 install: the project's own rule is untouched"  0 "house style" cat "$RU/.claude/rules/house.md"
 t "M11 install: --rules adds them"                    0 "-" sh -c "bash '$INSTALL' '$RU' --stack ts --rules >/dev/null && test -f '$RU/.claude/rules/security.md'"
+RF="$TMP/rf"; mkdir -p "$RF"; bash "$INSTALL" "$RF" --stack ts >/dev/null 2>&1; echo "# our own issue rules" > "$RF/.claude/rules/issue-log.md"
+t "install: --force keeps a rule the project edited"  0 "issue-log.md .edited in this project" bash "$INSTALL" "$RF" --stack ts --force
+t "install: the edited rule is unchanged"             0 "our own issue rules" cat "$RF/.claude/rules/issue-log.md"
+t "install: --force --no-rules keeps it too"          0 "our own issue rules" sh -c "bash '$INSTALL' '$RF' --stack ts --force --no-rules >/dev/null && cat '$RF/.claude/rules/issue-log.md'"
+t "install: --rules --force replaces it"              1 "-" sh -c "bash '$INSTALL' '$RF' --stack ts --force --rules >/dev/null && grep -q 'our own issue rules' '$RF/.claude/rules/issue-log.md'"
+t "install: the replaced rule is in the backup"       0 "our own issue rules" sh -c "cat '$RF'/.samdev-backup/*/.claude/rules/issue-log.md"
 RN="$TMP/rn"; mkdir -p "$RN"
 t "M11 install: --no-rules skips generic rules"       0 "not installed .--no-rules." bash "$INSTALL" "$RN" --stack ts --no-rules
 t "M11 install: --no-rules keeps the workflow rules"  0 "-" test -f "$RN/.claude/rules/issue-log.md" -a ! -e "$RN/.claude/rules/frontend.md"

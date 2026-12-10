@@ -5,6 +5,7 @@
 #   --agy               plugin -> .agents/plugins/dev-workflow/  (Antigravity `agy`)
 #   --all               both
 #   --stack ts (default) | go | none   which server rule set (api, database, code-style, testing) to install
+#   A rule file that differs from the package is kept even with --force; --rules --force replaces it.
 #   --rules / --no-rules   generic rule files (frontend, security, ui-copy, stack rules): always / never.
 #                       Default: installed, except into a project that already has rule files of its own.
 #                       The two rules the workflow itself reads (issue-log, qa-captures) are always installed.
@@ -65,6 +66,11 @@ if [ "$MODE" = claude ] || [ "$MODE" = all ]; then
   for f in "${RULES[@]}"; do
     n="$(basename "$f")"; core=""; case "$n" in issue-log.md|qa-captures.md) core=1 ;; esac
     if [ -z "$core" ] && { [ "$RULESMODE" = core ] || { [ "$RULESMODE" = auto ] && [ -n "$OWN" ] && [ ! -e "$DEST/.claude/rules/$n" ]; }; }; then SKIPPED=$((SKIPPED+1)); continue; fi
+    # Rule files are meant to be edited by the project (paths: globs, house rules). --force alone never replaces
+    # one that differs from the package; --rules --force does, with a backup like every other replaced file.
+    if [ -n "$FORCE" ] && [ "$RULESMODE" != all ] && [ -e "$DEST/.claude/rules/$n" ] && ! cmp -s "$f" "$DEST/.claude/rules/$n"; then
+      echo "kept    $DEST/.claude/rules/$n (edited in this project; --rules --force replaces it)"; continue
+    fi
     put "$f" "$DEST/.claude/rules/$n"
   done
   if [ "$SKIPPED" -gt 0 ] && [ "$RULESMODE" = auto ]; then echo "rules   $SKIPPED generic rule file(s) not installed: this project has rule files of its own (add them with --rules)"
