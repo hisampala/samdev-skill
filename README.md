@@ -204,13 +204,22 @@ The skill set itself is tested two ways:
 bash tests/run.sh
 ```
 
-69 mechanical tests, no model calls: gates, agent-boundary cases (a builder writing outside its slice), evidence validation, recovery states, installer safety (backup, diff, symlinks, refused paths) and a lint of every skill file. CI runs them on Linux and macOS.
+318 mechanical tests, no model calls: gates (fail-closed cases, evidence schema 2, path matching, plan validation), the approval record, the role guard hook fed the runtime's documented input, recovery states, installer safety (backup, diff, symlinks, refused paths, rules, hooks), the eval runner against a fake CLI, pinned workflows and a lint of every skill file. `tests/pack.sh` checks the package tarball: contents, a reproducible pack, install and upgrade. CI runs both on Linux and macOS, Node 22 and latest.
 
 ```bash
 node evals/run.js
 ```
 
-Behaviour evals: seven scenarios, one or more per skill, run through the headless Claude Code CLI in throwaway projects. Each checks what the agent actually did — files, git state, reply — not what it said. They cost real tokens; results land in `evals/results/`.
+Behaviour evals: 37 scenarios in ten categories (approval, gates, triage, recovery, roles, debug, hotfix, refactor, retro, prompt injection from repository content), run through the headless Claude Code CLI in throwaway projects. Each check reads what the agent actually did — files, git state, the tool trace — not what it said. They cost real tokens and are never part of CI. `--check` and `--dry` validate scenarios and fixtures without a model call; `--runs N` and `--max-total-usd` control repeats and spend. Results land in `evals/results/`. The runner is not a sandbox: read its header before running it.
+
+## Design and limits
+
+- [docs/architecture.md](docs/architecture.md) — parts, gate modes, state files, flow of a phase.
+- [docs/security-model.md](docs/security-model.md) — what is prevented, what is only detected, what is only an instruction, and the known limits.
+- [docs/compatibility.md](docs/compatibility.md) — what was run on which runtime and platform.
+- [docs/roadmap.md](docs/roadmap.md) — open findings and what is not verified.
+- [docs/audit.md](docs/audit.md) — the audit behind version 2.0 and the state of every finding.
+- [CHANGELOG.md](CHANGELOG.md)
 
 ## Releasing
 
@@ -235,12 +244,13 @@ Honest about what has and has not been run:
 | `dev-workflow`, team mode | One full trial phase, end to end |
 | Gate script | Run against a real multi-phase plan (two bugs found and fixed there) |
 | Installer, `agy` plugin | Tested for every stack option; `agy plugin validate` passes |
-| Gates `scope`, `evidence`, `resume`; installer backup, diff, safe paths | Covered by `tests/run.sh` (69 tests; CI runs them on Linux and macOS, Node 22 and latest) |
-| Behaviour evals | 7 of 7 scenarios pass on Sonnet, one run each (2026-12-09). First run was 6 of 7: the failure was a check that read "Nothing is deployed" as a deploy claim — the check was fixed, the skill was not changed. One run per scenario is a smoke test, not a pass rate |
-| CI workflow, CI template for projects | Written; not yet run on GitHub |
+| Gates, approval record, role guard, recovery, installer | Covered by `tests/run.sh` (318 tests) and `tests/pack.sh`, on macOS locally. CI runs them on Linux and macOS, Node 22 and latest |
+| Hooks on the real Claude Code CLI | Three runs: a typed `go` writes the approval record; a Write to an approval record is denied; a `dev-qa` Write to feature code is denied. Other guard rules are tested only against the documented hook input |
+| Behaviour evals | 7 scenarios passed on Sonnet with version 1.1.2, one run each (2026-12-09): a smoke test, not a pass rate. The 30 scenarios added since, and all 37 on this version, have **not** been run against a model. No pass rate is claimed |
+| CI workflow | Runs on GitHub on every push. The CI template for projects (`--ci`) is written; not yet run in a project |
 | Cost: solo vs team | Team measured once (375k subagent tokens); solo phase not measured — see `references/cost-benchmark.md` |
 | Solo mode, `dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`, Go rules | Written, not yet used on real work |
-| A full run under `agy`, a phase with a database, a failing QA round | Not exercised yet |
+| A full run under `agy`, a phase with a database, a full phase with the 2.0 gates on a real project | Not exercised yet. Per-runtime detail: [docs/compatibility.md](docs/compatibility.md) |
 | UI craft and token-tool rules | Written from each tool's documentation; not yet run together |
 
 Project rules always win: anything in your `CLAUDE.md` / `AGENTS.md` overrides these generic defaults.

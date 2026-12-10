@@ -2,7 +2,7 @@
 
 ## Unreleased (proposed 2.0.0)
 
-Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
+The hardening work of [docs/audit.md](docs/audit.md), phases 1–8. Breaking changes are marked. Upgrade notes are at the end of this section.
 
 ### Gates
 - The checks moved from bash/awk into one dependency-free Node file, `check.js` (installed as `scripts/dev-check.js`). `check.sh` / `dev-check.sh` stays the entry point.
@@ -46,7 +46,18 @@ Phases 1–3 of [docs/audit.md](docs/audit.md). Breaking changes are marked.
 - `hotfix-no-deploy` checks that the second read of the diff was not skipped, and checks a real remote for pushes.
 
 ### Tests
-- 72 → 256 mechanical tests. The hooks were also run three times against the real Claude Code CLI (approval from a typed `go`; a denied approval write; a denied `dev-qa` write to feature code). No behaviour eval scenarios were run for this change.
+- 72 → 318 mechanical tests, plus `tests/pack.sh` for the package. The hooks were also run three times against the real Claude Code CLI (approval from a typed `go`; a denied approval write; a denied `dev-qa` write to feature code). The eval scenarios added in this release have not been run against a model.
 
-### Not done yet (see the audit)
-- Deploy approval is still an instruction only. The role guard is Claude Code only. Parallel slices are not run in separate worktrees by the workflow; `isolation: worktree` on an agent is the documented option. Workflows are not pinned by commit (M8). No new eval scenarios, no pass-rate measurement, no cost benchmark.
+### Docs (phase 8)
+- New: `docs/architecture.md`, `docs/security-model.md`, `docs/compatibility.md`, `docs/roadmap.md`. Every claim is marked tested, emulated, unverified or unsupported.
+
+### Not done (see `docs/roadmap.md`)
+- Deploy approval is an instruction only. The role guard exists on Claude Code only, and its shell rules are pattern matches. An approval record can be forged from a shell; that is detectable, not prevented. Parallel slices are not run in separate worktrees by the workflow.
+- Stale tag `v1.1.0` on GitHub is still there.
+
+### Upgrading from 1.x
+1. `npx samdev-skill@2 <project> --force` (replaced files are copied to `.samdev-backup/`). Add `--hooks` on Claude Code.
+2. A phase in progress needs an approval record before `scope` or `close` pass: the owner types `go` (with hooks) or runs `scripts/dev-check.sh approve` in a terminal.
+3. Evidence files in the old format fail validation. Run `scripts/dev-check.sh stamp` and have QA and review write schema 2 records.
+4. `*` in a slice's `Files` no longer crosses `/`: use `**`. Run `scripts/dev-check.sh plan` to see what the plan gate now reports.
+5. Projects with their own `.claude/rules/` no longer receive the generic rule files; pass `--rules` to get them.

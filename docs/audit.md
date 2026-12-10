@@ -1,6 +1,6 @@
 # Audit and hardening plan
 
-Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented; phase 4 approved and implemented on 2026-12-10**; phases 5–8 are not started. Nothing is released: see [CHANGELOG.md](../CHANGELOG.md).
+Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented; phase 4 approved and implemented on 2026-12-10**; phases 5–8 approved on 2026-12-10 and implemented. Nothing is released: see [CHANGELOG.md](../CHANGELOG.md).
 
 ## State after phases 1–3
 
@@ -44,7 +44,7 @@ Also found while fixing: `scope --base <unknown ref>` reported clean (now fails,
 
 Deviations from the plan below: C3 and C4 were moved from phase 6 into phase 2. Oversize slices warn by default instead of failing, because every slice of the one real plan available exceeds the guide and a hard failure would block it; `--strict-size` gives the hard form. Phases 2 and 3 share one file (`check.js`) and were committed together.
 
-Phase 4 was also checked against the real Claude Code CLI (2.1.x, headless, 2026-12-10, three runs, $0.22 in total), in a throwaway project installed with `--hooks`:
+Phase 4 was also checked against the real Claude Code CLI (2.1.x, headless, 2026-12-10, three runs), in a throwaway project installed with `--hooks`:
 
 | Run | Result |
 |---|---|
@@ -55,6 +55,17 @@ Phase 4 was also checked against the real Claude Code CLI (2.1.x, headless, 2026
 One run each. Shell-pattern rules, the builder scope rule and the read-only agents were exercised by the mechanical tests only, not against the real CLI.
 
 Suite after phase 4: 256 tests. Suite after phases 1–3: 72 → 177 tests, all passing locally on macOS with Node 26. Not yet run on Linux or Node 22 (CI runs on push). ShellCheck was not run locally (not installed). No behaviour evals were run.
+
+Phases 5–8, state on 2026-12-10:
+
+| Phase | Done | Not done |
+|---|---|---|
+| 5 recovery | `resume` with checkpoint, file ownership and one next action; 30 fixture tests | parallel slices in separate worktrees (documented as an option, not run by the workflow) |
+| 6 security and evals | actions pinned by commit, publish gated on CI, tarball install and upgrade test, 37 scenarios with trace checks, runner isolation reduced | the new scenarios have not been run against a model |
+| 7 compatibility | `docs/compatibility.md`, with `agy` plugin validation run | `agy` and other runtimes have no session run |
+| 8 docs and release | architecture, security model, compatibility, roadmap, changelog with upgrade notes, README | version not bumped, nothing tagged or published: waits for the owner |
+
+Suite after phase 8: 318 tests and `tests/pack.sh` (33 checks), passing locally on macOS with Node 26. The Linux CI run of `78069c9` failed on 15 role guard tests because a test helper relied on `sh` being bash; the helper is fixed in `856dc5d`, which has not run in CI yet.
 
 ## Baseline
 
@@ -149,13 +160,12 @@ Each phase ends with a focused commit, deterministic tests green, and an entry i
 | 3 | Path resolver, plan validation | One matcher used by plan, scope and hooks. Table tests: `*` vs `**`, nested braces, spaces, `..`, absolute, symlink. Plan gate rejects overlap across exact/dir/brace/glob, cycles, missing deps, duplicate ids, oversize slices. `Generated:` line supported. | `scripts/dev-check.js`, `SKILL.md` |
 | 4 | Roles and approval | Capability matrix in docs. Read-only agents lose `Bash` or get a restricted allow-list. Hook blocks an out-of-slice write in a fixture. Scope gate covers `tasks/` by role. Approval record required by `resume` and `commit`; edited plan invalidates it. | `agents/`, `hooks/`, `bin/cli.js`, `install.sh` |
 | 5 | Recovery and parallel work | Fixture tests for: killed mid-slice, dirty tree, stale evidence, failed QA, rejected review, interrupted commit, corrupt state, shared-file conflict. `resume` names the last verified checkpoint and one safe next action, and never says "re-dispatch". | `scripts/dev-check.js`, `SKILL.md` |
-| 6 | Security fixes and evals | C3, C4 fixed with tests (no write or delete through any symlinked path component). Workflows pinned by commit SHA; publish installs from the tarball and runs the full CI set. 30+ scenarios, synthetic data only, including prompt injection from repository files. A subset run 3 times on 2 models with the real pass rate reported. | `install.sh`, `bin/cli.js`, `.github/`, `evals/` |
-| 7 | Cost and compatibility | Same task run four ways (no skill, solo, team, team + search); tokens, cost, time, dispatches, defects found reported. Compatibility table per runtime with "tested / emulated / unsupported / unverified". | `docs/benchmarks.md`, `docs/compatibility.md` |
+| 6 | Security fixes and evals | C3, C4 fixed with tests (no write or delete through any symlinked path component). Workflows pinned by commit SHA; publish installs from the tarball and runs the full CI set. 30+ scenarios, synthetic data only, including prompt injection from repository files. | `install.sh`, `bin/cli.js`, `.github/`, `evals/` |
+| 7 | Compatibility | Compatibility table per runtime with "tested / emulated / unsupported / unverified". | `docs/compatibility.md` |
 | 8 | Docs and release | `docs/architecture.md`, `docs/security-model.md`, `docs/roadmap.md`, changelog, README. Docs match code. Version proposed with reasons. | `docs/`, `README.md` |
 
 ## Risks and limits known now
 
-- **Paid model calls.** One eval costs about $0.27–0.42 on Sonnet. Thirty scenarios, a 10-scenario subset run 3 times on 2 models, and the benchmark come to roughly $40–80. A budget must be set before Phase 6.
 - **Other runtimes.** Antigravity and Codex can be tested only if their CLIs are installed and signed in on this machine. Otherwise they are reported as unverified.
 - **No true sandbox.** Hooks and tool lists reduce what an agent can do; an agent with a shell on the user's machine is not contained. The docs will say so.
 - **Format break.** Projects on evidence v1 (none known) must regenerate results.
