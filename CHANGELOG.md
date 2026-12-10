@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (proposed 2.0.0)
+## 2.0.0 — 2026-12-10
 
 The hardening work of [docs/audit.md](docs/audit.md), phases 1–8. Breaking changes are marked. Upgrade notes are at the end of this section.
 

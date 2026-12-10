@@ -1,6 +1,6 @@
 # Audit and hardening plan
 
-Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented; phase 4 approved and implemented on 2026-12-10**; phases 5–8 approved on 2026-12-10 and implemented. Nothing is released: see [CHANGELOG.md](../CHANGELOG.md).
+Status: audited at commit `9152266` (v1.1.2) on 2026-12-09. **Phases 1–3 approved by the owner on 2026-12-09 and implemented; phase 4 approved and implemented on 2026-12-10**; phases 5–8 approved on 2026-12-10 and implemented. Released as 2.0.0 on 2026-12-10: see [CHANGELOG.md](../CHANGELOG.md).
 
 ## State after phases 1–3
 
@@ -63,7 +63,7 @@ Phases 5–8, state on 2026-12-10:
 | 5 recovery | `resume` with checkpoint, file ownership and one next action; 30 fixture tests | parallel slices in separate worktrees (documented as an option, not run by the workflow) |
 | 6 security and evals | actions pinned by commit, publish gated on CI, tarball install and upgrade test, 37 scenarios with trace checks, runner isolation reduced | the new scenarios have not been run against a model |
 | 7 compatibility | `docs/compatibility.md`, with `agy` plugin validation run | `agy` and other runtimes have no session run |
-| 8 docs and release | architecture, security model, compatibility, roadmap, changelog with upgrade notes, README | version not bumped, nothing tagged or published: waits for the owner |
+| 8 docs and release | architecture, security model, compatibility, roadmap, changelog with upgrade notes, README | released as 2.0.0 on the owner's word |
 
 Suite after phase 8: 318 tests and `tests/pack.sh` (33 checks), passing locally on macOS with Node 26. The Linux CI run of `78069c9` failed on 15 role guard tests because a test helper relied on `sh` being bash; the helper is fixed in `856dc5d`, which has not run in CI yet.
 
