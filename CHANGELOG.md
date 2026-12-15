@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 — 2026-12-15
 
 ### QA browser
 - A plan can name the browser QA must use: `QA browser: obscura`, or `QA browser: obscura, visual: playwright` for a second browser on signals about how a screen looks. No line means no rule, so existing plans are unaffected.
