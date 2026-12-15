@@ -193,6 +193,7 @@ The workflow does not ask you to trust an agent's "done". Four layers check it w
 | **Agent boundary** | every file a builder changed belongs to its slice | `scripts/dev-check.sh scope <slice>` |
 | **Structured evidence** | QA and review records as JSON — every slice, AC and signal of the plan is `pass` with a recorded run, every slice `approve`, and the record matches the current plan and code (stale otherwise) | `scripts/dev-check.sh evidence` |
 | **Owner approval** | the owner's `go` is on record for this exact plan text; a changed plan is not approved | `scripts/dev-check.sh approved` (record written by the `--hooks` prompt hook, or by the owner with `approve`) |
+| **QA browser** | when the plan has a `QA browser:` line, the QA result records that browser and version; with `--hooks`, `dev-qa` is refused other browser tools | `scripts/dev-check.sh evidence` + `PreToolUse` hook |
 | **Role guard** | with `--hooks`: builders write only inside slices in progress, QA does not edit feature code, reviewers and search are read-only, no agent writes an approval record. Shell commands are matched by pattern only — see `dev-workflow/references/roles.md` for what is prevented and what is only detected | Claude Code `PreToolUse` hook |
 | **CI gates** | lint, typecheck, tests and the gates above on every push | install with `--ci` |
 

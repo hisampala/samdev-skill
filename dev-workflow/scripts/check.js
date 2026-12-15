@@ -137,7 +137,21 @@ function planHash(plan, ph) { // the text that defines scope: the phase's Goal b
   for (const s of plan.slices) if (s.phase === ph) parts.push(plan.lines.slice(s.start, s.end).join('\n'));
   return sha(parts.map(t => t.replace(/[ \t]+$/gm, '').trim()).join('\n\u0000\n'));
 }
+// ---------- QA browser ----------
+// A plan may name the browser QA must use, on one line above the Goal:
+//   QA browser: obscura                       one browser for every walk
+//   QA browser: obscura, visual: playwright   one for behaviour walks, another for signals about how a screen looks
+// A name is a word that appears in the browser tool's own name (mcp__obscura__…, mcp__playwright__…). No line = no rule.
+function qaBrowsers(text) { // -> null | { walk?, visual? } | { error }
+  const l = String(text).split('\n').find(x => /^QA browser:/i.test(x)); if (!l) return null;
+  const parts = l.replace(/^QA browser:/i, '').split(/\s+[—–-]\s+|\s*\(/)[0].split(/[,;]/).map(x => x.trim()).filter(Boolean), out = {};
+  if (!parts.length) return { error: 'no browser named' };
+  for (const part of parts) { const m = /^(?:(walk|visual)\s*[:=]\s*)?([A-Za-z0-9_.-]+)$/i.exec(part); if (!m) return { error: `cannot read "${part}"` };
+    const use = (m[1] || 'walk').toLowerCase(); if (out[use]) return { error: `${use} is named twice` }; out[use] = m[2]; }
+  return out.walk ? out : { error: 'a visual browser needs a walk browser too' };
+}
 function checkPlan() {
+  { const t0 = read(O.plan), qb = t0 === null ? null : qaBrowsers(t0); if (qb && qb.error) fail(`${O.plan}: the "QA browser:" line is not usable (${qb.error}). Write e.g. "QA browser: obscura" or "QA browser: obscura, visual: playwright"`); }
   const text = read(O.plan); if (text === null) { fail(`${O.plan} not found`); return null; }
   const plan = parsePlan(text), ids = plan.slices.map(s => s.id), seen = new Set();
   for (const g of plan.goals) {
@@ -268,7 +282,12 @@ function evidence() {
   if (!fs.existsSync(qr) && !fs.existsSync(rr)) { fail(`no structured evidence: ${qr} and ${rr} are missing`); return; }
   const exp = expected(plan, ph); if (!exp.slices.length) { fail(`plan has no slices for phase ${ph}`); return; }
   const stale = (got, s, f) => { if (got !== exp.hashOf(s)) fail(`${f}: slice ${s.id} files_sha256 does not match the files on disk (code changed after this evidence was written): stale`); };
-  const q = loadJson(qr);
+  const q = loadJson(qr), qb = qaBrowsers(text);
+  if (qb && qb.error) fail(`${O.plan}: the "QA browser:" line is not usable (${qb.error})`);
+  else if (q && qb) for (const [use, name] of Object.entries(qb)) { const b = q.browser && typeof q.browser === 'object' ? q.browser[use] : null;   // the walk was done in the browser the plan names
+    if (!b || typeof b !== 'object') { fail(`${qr}: browser.${use} is missing: the plan requires ${name} for the ${use} walk`); continue; }
+    if (String(b.name || '').toLowerCase() !== name.toLowerCase()) fail(`${qr}: browser.${use}.name is ${JSON.stringify(b.name)}; the plan requires ${JSON.stringify(name)}`);
+    if (typeof b.version !== 'string' || !b.version.trim()) fail(`${qr}: browser.${use}.version is missing: record the version the browser reported`); }
   if (q) { const by = header(q, qr, ph, exp);
     if (by) for (const s of exp.slices) { const e = by.get(s.id); if (!e) { fail(`${qr}: no result for slice ${s.id}`); continue; }
       if (!VERDICT_SLICE.includes(e.verdict)) fail(`${qr}: slice ${s.id} has an unknown verdict ${JSON.stringify(e.verdict)}`);
@@ -319,7 +338,8 @@ function stamp() { // skeleton QA and reviewer fill in: ids and hashes come from
   const text = read(O.plan); if (text === null) usage(`usage: ${O.plan} not found`);
   const plan = parsePlan(text), ph = phaseOf(plan); if (!ph) usage(`usage: no '# Plan Phase N' heading in ${O.plan} (or pass --phase)`);
   const exp = expected(plan, ph);
-  console.log(JSON.stringify({ schema: 2, phase: ph, plan_sha256: exp.planHash, files_sha256: exp.phaseHash(),
+  const qb = qaBrowsers(text), browser = qb && !qb.error ? { browser: Object.fromEntries(Object.entries(qb).map(([use, name]) => [use, { name, version: '' }])) } : {};
+  console.log(JSON.stringify({ schema: 2, phase: ph, plan_sha256: exp.planHash, files_sha256: exp.phaseHash(), ...browser,
     slices: exp.slices.map(s => ({ id: s.id, files_sha256: exp.hashOf(s), acs: s.acs })), signals: exp.signals }, null, 2));
   process.exit(0);
 }
@@ -361,8 +381,12 @@ const QA_WRITES = ['tasks/qa/', 'tasks/issues.md', 'qa-captures/', '**/*.test.*'
 const GIT_WRITE = /(^|[;&|(\s])git\s+(?:-[^\s]+\s+(?:\S+\s+)?)*(commit|push|add|reset|checkout|switch|merge|rebase|stash|restore|rm|mv|tag|clean|cherry-pick|revert|apply|am)\b/;
 const SHELL_WRITE = /(^|[;&|(\s])(rm|mv|cp|tee|touch|mkdir|rmdir|chmod|chown|ln|truncate|dd|install)\s|\bsed\s+(-[a-zA-Z]*i|--in-place)|(^|[^0-9&>])>{1,2}\s*(?!\/dev\/null|&)[^\s&|;]/;
 const APPROVAL_TOUCH = /tasks\/approvals|(?:dev-)?check\.(?:sh|js)["']?\s+(?:approve|hook)\b/;
+const BROWSER_TOOL = /^mcp__.*(playwright|puppeteer|browser|chrome|obscura|selenium|webdriver)/i;
 function guard(inp) { // -> reason to deny, or ''
   const role = inp.agent_type ? (ROLE_OF[inp.agent_type] || 'other') : 'lead', tool = inp.tool_name, ti = inp.tool_input || {}, who = inp.agent_type || 'the main session';
+  // QA walks in the browser the plan names. Only the QA agent is held to it here: the Lead may open another browser to read documentation.
+  if (role === 'qa' && BROWSER_TOOL.test(String(tool))) { const t = read(O.plan), qb = t === null ? null : qaBrowsers(t); if (!qb || qb.error) return '';
+    const names = Object.values(qb); return names.some(n => String(tool).toLowerCase().includes(n.toLowerCase())) ? '' : `this project's QA browser is ${names.join(' / ')} (plan line "QA browser:"); ${tool} belongs to another browser. Use the named one, or report that it is not available`; }
   if (tool === 'Bash') { const c = String(ti.command || '');
     if (APPROVAL_TOUCH.test(c)) return 'approval records are written only from the owner\'s own go; no agent creates, edits or removes them';
     if (role === 'lead' || role === 'other') return '';

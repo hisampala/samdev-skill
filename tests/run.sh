@@ -459,6 +459,7 @@ t "hooks: no settings file without the flag"    1 "-"                    test -e
 t "hooks: --hooks registers both events"        0 "hooks .*settings.json .2 added" node "$CLI" "$HK" --stack none --hooks
 t "hooks: command points at the gate script"    0 "scripts/dev-check.js.. hook" cat "$HK/.claude/settings.json"
 t "hooks: PreToolUse has the write matcher"     0 "Write.Edit.MultiEdit.NotebookEdit.Bash" cat "$HK/.claude/settings.json"
+t "hooks: PreToolUse also sees MCP tools"       0 "Bash.mcp__" cat "$HK/.claude/settings.json"
 t "hooks: rerun adds nothing"                   0 "same .*settings.json"  node "$CLI" "$HK" --stack none --hooks
 HK2="$TMP/hk2"; mkdir -p "$HK2/.claude"; echo '{"permissions":{"deny":["Read(.env)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-own-hook"}]}]}}' > "$HK2/.claude/settings.json"
 t "hooks: existing settings are backed up"      0 "backup .*settings.json" node "$CLI" "$HK2" --stack none --hooks
@@ -550,6 +551,10 @@ echo "# runtime"
 t "node: package requires Node 22+"           0 ">=22"                   node -p "require('$ROOT/package.json').engines.node"
 t "node: CLI refuses an older runtime"        1 "needs Node.js 22"       env SAMDEV_FAKE_NODE=18.19.0 node "$CLI" -v
 
+HO="$TMP/ho"; mkdir -p "$HO/.claude"; printf '{"hooks":{"PreToolUse":[{"matcher":"Write|Edit|MultiEdit|NotebookEdit|Bash","hooks":[{"type":"command","command":"node \\"${CLAUDE_PROJECT_DIR}/scripts/dev-check.js\\" hook"}]}]}}' > "$HO/.claude/settings.json"
+t "hooks: an older install gets the wider matcher" 0 "Bash.mcp__" sh -c "node '$CLI' '$HO' --stack none --hooks >/dev/null && cat '$HO/.claude/settings.json'"
+t "hooks: the older entry is updated, not doubled" 0 "^1$" sh -c "grep -c 'NotebookEdit' '$HO/.claude/settings.json'"
+
 echo "# installer: rules (M11) and Deps notes (L2)"
 INSTALL="$ROOT/dev-workflow/scripts/install.sh"
 RU="$TMP/ru"; mkdir -p "$RU/.claude/rules"; echo "# house style" > "$RU/.claude/rules/house.md"
@@ -572,6 +577,38 @@ t "M11 install: a project without rules gets all"     0 "-" sh -c "bash '$INSTAL
 t "M11 cli: passes --no-rules through"                0 "not installed .--no-rules." sh -c "mkdir -p '$TMP/rcli' && node '$CLI' '$TMP/rcli' --no-rules"
 LD="$TMP/l2"; plan "$LD" 2; (cd "$LD" && sed -i.bak 's/Deps:\*\* 1.0/Deps:** 1.0 (needs Node 22.3 and API 9.9)/' tasks/plan.md && rm tasks/plan.md.bak)
 t "L2 plan: a number in a bracketed note is not a dependency" 0 "check plan: clean" in_dir "$LD" bash "$CHECK" plan
+
+echo "# QA browser named by the plan"
+QB="$TMP/qb"; plan "$QB"; mkdir -p "$QB/src/lib" "$QB/src/ui"; echo a > "$QB/src/api.ts"; repo "$QB"
+qbline() { (cd "$QB" && grep -v '^QA browser:' tasks/plan.md > p.tmp && { head -2 p.tmp; [ -z "$1" ] || echo "QA browser: $1"; tail -n +3 p.tmp; } > tasks/plan.md && rm p.tmp); }
+qe() { local n="$1" w="$2" p="$3"; mkev "$QB" "$4"; t "$n" "$w" "$p" in_dir "$QB" bash "$CHECK" evidence; }
+qe "browser: no line in the plan, no rule"            0 "check evidence: clean" ''
+qbline "obscura"
+t  "browser: plan gate accepts the line"              0 "check plan: clean"    in_dir "$QB" bash "$CHECK" plan
+t  "browser: approval survives the line (not scope)"  0 "approved"             in_dir "$QB" bash "$CHECK" approved
+t  "browser: stamp carries the required browser"      0 '"name": "obscura"'    in_dir "$QB" bash "$CHECK" stamp
+qe "browser: evidence without a browser fails"        1 "browser.walk is missing: the plan requires obscura" 'delete q.browser'
+qe "browser: another browser fails"                   1 'browser.walk.name is "playwright"; the plan requires "obscura"' 'q.browser={walk:{name:"playwright",version:"1.50"}}'
+qe "browser: missing version fails"                   1 "browser.walk.version is missing" 'q.browser={walk:{name:"obscura",version:""}}'
+qe "browser: the named browser with a version passes" 0 "check evidence: clean" 'q.browser={walk:{name:"Obscura",version:"0.9.1"}}'
+t  "browser: close gate applies it too"               1 "browser.walk is missing" sh -c "cd '$QB' && node -e 'const f=\"tasks/qa/phase-1.result.json\",fs=require(\"fs\"),q=JSON.parse(fs.readFileSync(f));delete q.browser;fs.writeFileSync(f,JSON.stringify(q))' && bash '$CHECK' close"
+qbline "obscura, visual: playwright — fonts differ in obscura"
+qe "browser: visual browser is required as well"      1 "browser.visual is missing: the plan requires playwright" 'q.browser={walk:{name:"obscura",version:"0.9.1"}}'
+qe "browser: both recorded passes"                    0 "check evidence: clean" 'q.browser={walk:{name:"obscura",version:"0.9.1"},visual:{name:"playwright",version:"1.50"}}'
+for bad in "" "visual: playwright" "obscura or chrome" "obscura, walk: chrome"; do qbline "x"; (cd "$QB" && sed -i.bak "s/^QA browser: x\$/QA browser: $bad/" tasks/plan.md && rm tasks/plan.md.bak)
+  t "browser: unusable line fails the plan gate ('$bad')" 1 "QA browser:. line is not usable" in_dir "$QB" bash "$CHECK" plan; done
+t  "browser: unusable line fails evidence too"        1 "line is not usable"   in_dir "$QB" bash "$CHECK" evidence
+# the guard: dev-qa is held to the named browser tools
+qg() { local a=""; [ "$1" = "-" ] || a="\"agent_type\":\"$1\","; (cd "$QB" && printf '{"hook_event_name":"PreToolUse",%s"tool_name":"%s","tool_input":{}}' "$a" "$2" | hook); }
+qbline "obscura, visual: playwright"
+out=$(qg dev-qa mcp__obscura__browser_navigate); t "guard: dev-qa walk browser call is allowed" 0 "^$" printf '%s\n' "$out"
+out=$(qg dev-qa mcp__playwright__browser_navigate);   t "guard: dev-qa visual browser call is allowed" 0 "^$" printf '%s\n' "$out"
+t "guard: dev-qa is refused another browser"          0 'deny.*QA browser is obscura / playwright' qg dev-qa mcp__Claude_Browser__navigate
+t "guard: dev-qa is refused a chrome tool"            0 'permissionDecision":"deny"' qg dev-qa mcp__claude-in-chrome__computer
+out=$(qg dev-qa mcp__github__get_commit);             t "guard: a tool that is not a browser is not touched" 0 "^$" printf '%s\n' "$out"
+out=$(qg - mcp__Claude_Browser__navigate);            t "guard: the Lead may open another browser" 0 "^$" printf '%s\n' "$out"
+qbline ""
+out=$(qg dev-qa mcp__Claude_Browser__navigate);       t "guard: no line in the plan, no browser rule" 0 "^$" printf '%s\n' "$out"
 
 echo "# workflows"
 t "M8 workflows: every action is pinned to a commit" 1 "-" sh -c "grep -rhE 'uses: +[^ ./][^ ]*@' '$ROOT/.github/workflows' '$ROOT/dev-workflow/templates' | grep -vE '@[0-9a-f]{40}( |\$)'"

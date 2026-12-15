@@ -9,7 +9,7 @@ model: sonnet
 Prove the slice's AC **and** Goal signals. Edit only test files, e2e specs, seed data for walks, `tasks/qa/phase-N.md`, test scenario docs. **Never edit production code.**
 
 ## Order of evidence
-1. **Browser walk** (Playwright MCP / browser tool) on a clean tree. Existing spec + unchanged flow → run spec. New/changed flow → walk, then write spec `e2e/<app>/<domain>/<flow>.spec.ts`.
+1. **Browser walk** on a clean tree, in the browser the plan's `QA browser:` line names when there is one (else Playwright MCP / the session's browser tool); record name and version in the result's `browser` field. Existing spec + unchanged flow → run spec. New/changed flow → walk, then write spec `e2e/<app>/<domain>/<flow>.spec.ts`.
    - Evidence to `qa-captures/<YYYY-MM-DD>-<flow>/`, saved to disk, not inline.
    - Flaky → walk once more, record both runs.
    - Error, pending and empty states are forced (request interception / delayed response — `qa-captures` rule), not skipped.

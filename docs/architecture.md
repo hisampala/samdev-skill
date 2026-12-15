@@ -27,7 +27,7 @@ The skills are instructions. The gate script, the hooks and CI are the parts tha
 | `approved` | owner approval | no record, or the record's plan hash differs from the plan |
 | `scope <slice>` | agent boundary | a changed file is outside the slice's `Files` and `Generated`, a protected file changed, no valid approval |
 | `commit` | before a commit | contract stubs, open Critical or High issue; warns without approval |
-| `evidence` | QA and review records | schema 2 violated, an AC or signal not covered, a run record missing, hash differs from plan or code |
+| `evidence` | QA and review records | schema 2 violated, an AC or signal not covered, a run record missing, hash differs from plan or code, the browser the plan names is not recorded |
 | `close` | phase close | everything `commit` and `evidence` check, plus approval |
 | `stamp` | prints the hashes QA and review must record | — |
 | `resume` | recovery | never fails; reads only |

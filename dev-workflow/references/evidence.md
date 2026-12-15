@@ -12,6 +12,7 @@ Start from the skeleton, never from memory: `scripts/check.sh stamp` prints the 
   "phase": "3",
   "plan_sha256": "<from stamp>",
   "files_sha256": "<from stamp: all files of the phase, taken when the signals were checked>",
+  "browser": { "walk": { "name": "obscura", "version": "<as the browser reported>" } },
   "slices": [
     {
       "id": "3.1",
@@ -72,3 +73,7 @@ A `run` is one real execution: the exact command (or the named walk), its exit c
 
 ## What this does not prove
 The gate checks that the record is complete, consistent with the plan and taken against the code that is on disk. It cannot see whether a command was really run or whether a `browser walk` happened: an agent can still write a false record. CI rerunning the same commands, and the reviewer reading the diff, are the checks on that.
+
+## Browser named by the plan
+
+When the plan has a line `QA browser: <name>` (optionally `, visual: <name>`), the QA result must carry `browser.walk` (and `browser.visual`) with that `name` and a non-empty `version`. `stamp` prints the fields with the names filled in. A plan without the line has no such check. A name is a word from the browser tool's own name (`obscura` for `mcp__obscura__…`, `playwright` for `mcp__playwright__…`), which is also how the role guard recognises the tool. The field is written by the agent: the gate proves it was recorded, not that it is true.

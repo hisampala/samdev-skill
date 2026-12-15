@@ -7,6 +7,8 @@ paths:
 # Browser QA & evidence (`qa-captures/`)
 
 ## Browser runtime
+- **The plan names it → use only that.** A line `QA browser: <name>` above the Goal (optionally `, visual: <name>`) is binding: walk behaviour in the first, check signals about how a screen looks in the `visual` one. Record both in the QA result as `browser.walk` / `browser.visual` with the version the browser reported; the `evidence` gate fails without them. Named browser not available → stop and report; never walk in another one and record the named one.
+- An engine that is not Chromium, WebKit or Gecko (Obscura, any headless renderer of its own) can lay out and draw differently from what users see. Use it for behaviour walks; a signal about layout, fonts or visual state needs a `visual` browser on a real engine, or it goes under `Not walked`.
 - Use the browser tool the project names (Playwright MCP in Docker, a built-in browser, …). None named → use whatever browser tool the session has and say which. No browser tool at all → never fake a walk: verify over HTTP, mark each browser item `NOT WALKED`.
 - One browser session at a time. **Stop it — and any dev server you started — right after the walk**; confirm the port is free. Docker Playwright:
   ```bash

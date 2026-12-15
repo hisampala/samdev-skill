@@ -172,7 +172,7 @@ if (r.status !== 0) process.exit(r.status || 1);
 // Opt-in, because it changes how every session in the project behaves. Existing hooks are kept; the file is backed up first.
 if (opt.hooks && opt.mode !== '--agy') {
   const file = path.join(dest, '.claude', 'settings.json'), cmd = 'node "${CLAUDE_PROJECT_DIR}/scripts/dev-check.js" hook';
-  const want = { UserPromptSubmit: undefined, PreToolUse: 'Write|Edit|MultiEdit|NotebookEdit|Bash' };
+  const want = { UserPromptSubmit: undefined, PreToolUse: 'Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__.*' };
   if (linkedPath(dest, file)) say('skip', `${file} (symlink in the path, not written through)`);
   else {
     let cfg = {}, raw = null;
@@ -182,13 +182,14 @@ if (opt.hooks && opt.mode !== '--agy') {
     cfg.hooks = cfg.hooks || {}; let added = 0;
     for (const [event, matcher] of Object.entries(want)) {
       const groups = Array.isArray(cfg.hooks[event]) ? cfg.hooks[event] : (cfg.hooks[event] = []);
-      if (groups.some(g => Array.isArray(g && g.hooks) && g.hooks.some(h => h && h.command === cmd))) continue;
+      const mine = groups.find(g => Array.isArray(g && g.hooks) && g.hooks.some(h => h && h.command === cmd));
+      if (mine) { if (matcher && mine.matcher !== matcher && mine.hooks.length === 1) { mine.matcher = matcher; added++; } continue; }   // an older install: widen its matcher
       groups.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd }] }); added++;
     }
     if (!added) say('same', file);
     else {
       if (raw !== null) { const b = path.join(backupDir, '.claude', 'settings.json'); fs.mkdirSync(path.dirname(b), { recursive: true }); fs.writeFileSync(b, raw); say('backup', b); }
-      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n'); say('hooks', `${file} (${added} added)`);
+      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n'); say('hooks', `${file} (${added} added or updated)`);
     }
   }
 } else if (opt.mode !== '--agy') console.log('Hooks not installed. Approval records and the role guard need them: rerun with --hooks (Claude Code only).');

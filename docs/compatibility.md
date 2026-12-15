@@ -19,6 +19,7 @@ Checked on 2026-12-10 with Claude Code CLI 2.1.339, Antigravity CLI (`agy`) 1.5.
 | Subagents with tool lists | Tested (`dev-qa` dispatched in a real run) | Unverified | Agents are copied **without** tool lists (agy rejects the keys): read-only roles are Instructed only | Unsupported |
 | Approval from a typed `go` (`UserPromptSubmit` hook) | Tested, one real run | Unverified | Unsupported: the plugin has no hooks. The owner runs `scripts/dev-check.sh approve` in a terminal | Unsupported: same fallback |
 | Role guard (`PreToolUse` hook) | Tested for two denials in real runs; all other rules Emulated by 41 tests on the hook input | Unverified | Unsupported | Unsupported |
+| QA browser rule (`QA browser:` line) | Gate check: Tested by `tests/run.sh`. Hook refusal: Emulated on the hook input; no real session was run. No named browser (Obscura included) was installed or driven | Unverified | Gate check works; no hook | Gate check works; no hook |
 | Path-scoped rules | Unverified: files are installed with `paths:` globs; not checked that the runtime applies them | Unverified | Unsupported by agy: one always-on rule file plus an index | Unsupported |
 | Behaviour evals (`evals/run.js`) | Tested: the runner drives this CLI | — | Unsupported: the runner does not drive `agy` | Unsupported |
 

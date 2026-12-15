@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### QA browser
+- A plan can name the browser QA must use: `QA browser: obscura`, or `QA browser: obscura, visual: playwright` for a second browser on signals about how a screen looks. No line means no rule, so existing plans are unaffected.
+- The `evidence` and `close` gates fail when the QA result does not record that browser with a version (`browser.walk`, `browser.visual`). `stamp` prints the fields. The `plan` gate rejects a line it cannot read.
+- With `--hooks`, the `dev-qa` agent is refused the tools of any other browser. The hook matcher now includes MCP tools; rerunning `--hooks` updates an older entry in place.
+- Limits: the record of which browser was used is written by the agent and can be wrong; a browser driven from the shell (`npx playwright test`) is not seen by the guard; only `dev-qa` is held to the rule by the hook.
+
 ## 2.0.0 — 2026-12-10
 
 The hardening work of [docs/audit.md](docs/audit.md), phases 1–8. Breaking changes are marked. Upgrade notes are at the end of this section.

@@ -32,6 +32,8 @@ Not considered: a malicious project owner, a compromised developer machine, a co
 | Subagent Write/Edit outside its role (builder outside slices in progress, QA into feature code, read-only roles) | Prevented, Claude Code with `--hooks` | `PreToolUse` hook |
 | Any agent Write/Edit of an approval record, the gate script, hook settings, agent files | Prevented, Claude Code with `--hooks` | `PreToolUse` hook |
 | Write that leaves the project through a symlink | Prevented, Claude Code with `--hooks` | `PreToolUse` hook |
+| `dev-qa` call to a browser tool other than the one the plan names | Prevented, Claude Code with `--hooks`. A browser driven from the shell is not seen | `PreToolUse` hook |
+| QA result that does not record the browser the plan names | Detected. The record is written by the agent and can be wrong | `evidence`, `close` gates |
 | Git state change or file write from a subagent's shell | Pattern match: refuses the known forms only | `PreToolUse` hook |
 | File changed outside the slice; plan, todo, QA records or approvals changed by a builder | Detected | `scope` gate |
 | Build without approval; plan changed after approval | Detected | `approved`, `scope`, `close`, `resume` |

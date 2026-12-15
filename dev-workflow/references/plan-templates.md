@@ -7,6 +7,7 @@ Reuse existing files when continuing a phase. Phase number `N` is the same in al
 ```md
 # Plan Phase N — <name> (planned YYYY-MM-DD)
 Mode: solo | team — <one-line reason>
+QA browser: <tool name>[, visual: <tool name>]      ← optional; when present QA must use it and the evidence gate checks it
 
 ## Goal
 <Goal block — see goal.md>

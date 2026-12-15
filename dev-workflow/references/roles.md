@@ -27,6 +27,7 @@ Three layers, from strongest to weakest. Each rule below says which layer carrie
 | QA does not edit feature code | Prevented for Write/Edit | Instructed | Instructed |
 | Reviewer, Search, QA Lead are read-only | Prevented: no Write/Edit tool (agent file) and the guard; shell writes refused by pattern | Prevented for Write/Edit by the agent file's tool list; shell is Instructed | Instructed (agy drops the tool lists) |
 | Only the Lead changes git state | Shell `git commit/add/push/…` from an agent refused by pattern | Instructed | Instructed |
+| QA walks in the browser the plan names (`QA browser:` line) | Other browser tools refused for `dev-qa`. A browser driven from the shell is not seen | Detected: `evidence` gate checks the recorded browser | Detected: `evidence` gate |
 | No agent edits the gate script, hook settings, agent files | Prevented for Write/Edit | Instructed | Instructed |
 | Writes stay inside the project (symlinks resolved) | Prevented for Write/Edit | Instructed | Instructed |
 | Deploy needs the owner's word | Instructed: the workflow cannot recognise a project's deploy command | Instructed | Instructed |
