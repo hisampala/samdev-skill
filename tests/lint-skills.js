@@ -45,9 +45,9 @@ for (const f of ruleFiles(path.join(wf, 'rules'))) {
   if (path.basename(f) !== 'issue-log.md' && !/^---\n[\s\S]*?\n---\n/.test(txt)) bad(`${rel(f)}: no frontmatter`);
   if (txt.length > 4000) bad(`${rel(f)}: ${txt.length} chars, over the 4000 budget`);
 }
-for (const stack of ['ts', 'go']) for (const r of ['api', 'database', 'code-style', 'testing'])
+for (const stack of ['ts', 'go', 'csharp']) for (const r of ['api', 'database', 'code-style', 'testing'])
   if (!fs.existsSync(path.join(wf, 'rules', stack, `${r}.md`))) bad(`rules/${stack}/${r}.md missing`);
-for (const t of ['ci-ts.yml', 'ci-go.yml']) if (!fs.existsSync(path.join(wf, 'templates', t))) bad(`templates/${t} missing`);
+for (const t of ['ci-ts.yml', 'ci-go.yml', 'ci-csharp.yml']) if (!fs.existsSync(path.join(wf, 'templates', t))) bad(`templates/${t} missing`);
 const pkg = require(path.join(ROOT, 'package.json'));
 for (const s of SKILLS) if (!pkg.files.includes(s)) bad(`package.json files lacks ${s}`);
 

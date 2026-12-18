@@ -265,6 +265,12 @@ t "install: fresh project"                    0 "copied .*dev-check.sh"  node "$
 t "install: five skills present"              0 "^5$"                    sh -c "ls '$P/.claude/skills' | wc -l | tr -d ' '"
 t "install: go rule set installed"            0 "^[1-9]"                 grep -c internal "$P/.claude/rules/api.md"
 t "install: CI workflow copied"               0 "setup-go"               cat "$P/.github/workflows/dev-gates.yml"
+CS="$TMP/cs"; mkdir -p "$CS"
+t "install: csharp stack installs"            0 "copied .*dev-check.sh"  node "$CLI" "$CS" --stack csharp --ci
+t "install: csharp rule set installed"        0 "LangVersion"            cat "$CS/.claude/rules/code-style.md"
+t "install: csharp has the four stack rules"  0 "-"                      test -f "$CS/.claude/rules/api.md" -a -f "$CS/.claude/rules/database.md" -a -f "$CS/.claude/rules/testing.md"
+t "install: csharp CI workflow copied"        0 "setup-dotnet"           cat "$CS/.github/workflows/dev-gates.yml"
+t "install: unknown stack is refused"         1 "unknown stack: java"    node "$CLI" "$TMP/cs2" --stack java
 t "install: installed gate script runs"       0 "L1: write the plan"     in_dir "$P" bash scripts/dev-check.sh resume
 echo "project note" >> "$P/.claude/skills/dev-workflow/SKILL.md"; echo "mine" > "$P/.claude/skills/dev-workflow/local.md"
 t "install: rerun keeps project edits"        0 "project note"           sh -c "node '$CLI' '$P' >/dev/null && tail -1 '$P/.claude/skills/dev-workflow/SKILL.md'"

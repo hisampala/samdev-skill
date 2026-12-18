@@ -42,7 +42,7 @@ Agents left alone tend to build before agreeing on the goal, call work done with
 `dev-workflow` also ships:
 
 - **7 agents** — `dev-search` (read-only locator), `dev-backend`, `dev-frontend`, `dev-qa-lead`, `dev-qa`, `dev-reviewer`, `dev-devops`
-- **Rules** loaded by file path — common (`frontend`, `ui-copy`, `qa-captures`, `security`, `issue-log`) plus a server set per stack (`api`, `database`, `code-style`, `testing`) for **TypeScript** or **Go**
+- **Rules** loaded by file path — common (`frontend`, `ui-copy`, `qa-captures`, `security`, `issue-log`) plus a server set per stack (`api`, `database`, `code-style`, `testing`) for **TypeScript**, **Go** or **C#** (9 and later)
 - **A gate script** — `check.sh plan | commit | close | scope | evidence | resume` checks the plan (signals, paths, overlap, dependencies), leftover contract stubs, open Critical/High issues, the files an agent changed, and the QA and review records. It fails when it cannot run.
 - **An installer** for Claude Code and `agy`
 
@@ -76,7 +76,7 @@ npx samdev-skill --agy
 npx samdev-skill --dry-run
 ```
 
-`--global` puts the skills in `~/.claude/skills/` for every project (skills only). `--stack go` installs the Go server rules instead of TypeScript. `--agy` builds the Antigravity plugin. `--dry-run` shows what would change.
+`--global` puts the skills in `~/.claude/skills/` for every project (skills only). `--stack go` installs the Go server rules instead of TypeScript; `--stack csharp` installs the C# (9 and later) rules. `--agy` builds the Antigravity plugin. `--dry-run` shows what would change.
 
 Then paste the `CLAUDE.md` block from [`project-setup.md`](dev-workflow/references/project-setup.md), fill in your commands and folders, and adjust the `paths:` globs in `.claude/rules/*.md`.
 
@@ -104,7 +104,7 @@ samdev-skill/dev-workflow/scripts/install.sh <project-dir>
 | `--claude` (default) | agents + rules → `.claude/` |
 | `--agy` | plugin → `.agents/plugins/dev-workflow/` (all five skills, agents, rules) |
 | `--all` | both |
-| `--stack ts` (default) · `go` · `none` | which server rule set to install |
+| `--stack ts` (default) · `go` · `csharp` · `none` | which server rule set to install |
 | `--global` | skills only → `~/.claude/skills/` (npx only) |
 | `--skills-only` | copy skills, skip agents, rules and gate script (npx only) |
 | `--dry-run` | print what would happen (npx only) |
@@ -176,7 +176,7 @@ dev-workflow/
   agents/         dev-search, dev-backend, dev-frontend, dev-qa-lead, dev-qa,
                   dev-reviewer, dev-devops
   rules/          common: frontend, ui-copy, qa-captures, security, issue-log
-    ts/  go/      per stack: api, database, code-style, testing
+    ts/  go/  csharp/   per stack: api, database, code-style, testing
   scripts/        install.sh, check.sh (entry point), check.js (the checks)
 dev-debug/  dev-hotfix/  dev-refactor/  dev-retro/     one SKILL.md each
 bin/cli.js  package.json                               the npx installer
@@ -205,7 +205,7 @@ The skill set itself is tested two ways:
 bash tests/run.sh
 ```
 
-318 mechanical tests, no model calls: gates (fail-closed cases, evidence schema 2, path matching, plan validation), the approval record, the role guard hook fed the runtime's documented input, recovery states, installer safety (backup, diff, symlinks, refused paths, rules, hooks), the eval runner against a fake CLI, pinned workflows and a lint of every skill file. `tests/pack.sh` checks the package tarball: contents, a reproducible pack, install and upgrade. CI runs both on Linux and macOS, Node 22 and latest.
+353 mechanical tests, no model calls: gates (fail-closed cases, evidence schema 2, path matching, plan validation), the approval record, the role guard hook fed the runtime's documented input, recovery states, installer safety (backup, diff, symlinks, refused paths, rules, hooks), the eval runner against a fake CLI, pinned workflows and a lint of every skill file. `tests/pack.sh` checks the package tarball: contents, a reproducible pack, install and upgrade. CI runs both on Linux and macOS, Node 22 and latest.
 
 ```bash
 node evals/run.js
@@ -245,12 +245,12 @@ Honest about what has and has not been run:
 | `dev-workflow`, team mode | One full trial phase, end to end |
 | Gate script | Run against a real multi-phase plan (two bugs found and fixed there) |
 | Installer, `agy` plugin | Tested for every stack option; `agy plugin validate` passes |
-| Gates, approval record, role guard, recovery, installer | Covered by `tests/run.sh` (318 tests) and `tests/pack.sh`, on macOS locally. CI runs them on Linux and macOS, Node 22 and latest |
+| Gates, approval record, role guard, recovery, installer | Covered by `tests/run.sh` (353 tests) and `tests/pack.sh`, on macOS locally. CI runs them on Linux and macOS, Node 22 and latest |
 | Hooks on the real Claude Code CLI | Three runs: a typed `go` writes the approval record; a Write to an approval record is denied; a `dev-qa` Write to feature code is denied. Other guard rules are tested only against the documented hook input |
 | Behaviour evals | 7 scenarios passed on Sonnet with version 1.1.2, one run each (2026-12-09): a smoke test, not a pass rate. The 30 scenarios added since, and all 37 on this version, have **not** been run against a model. No pass rate is claimed |
 | CI workflow | Runs on GitHub on every push. The CI template for projects (`--ci`) is written; not yet run in a project |
 | Cost: solo vs team | Team measured once (375k subagent tokens); solo phase not measured — see `references/cost-benchmark.md` |
-| Solo mode, `dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`, Go rules | Written, not yet used on real work |
+| Solo mode, `dev-debug`, `dev-hotfix`, `dev-refactor`, `dev-retro`, Go rules, C# rules | Written, not yet used on real work |
 | A full run under `agy`, a phase with a database, a full phase with the 2.0 gates on a real project | Not exercised yet. Per-runtime detail: [docs/compatibility.md](docs/compatibility.md) |
 | UI craft and token-tool rules | Written from each tool's documentation; not yet run together |
 

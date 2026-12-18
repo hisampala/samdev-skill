@@ -54,7 +54,7 @@ Consequence for a plan: `QA browser: obscura, visual: <a Chromium-based tool>`. 
 
 ## Stacks
 
-The gates read only the plan, the task files and git, so they do not depend on the project's language. The rule files and CI templates exist for TypeScript (`--stack ts`) and Go (`--stack go`); `--stack none` installs neither. Real use so far: TypeScript and Go monorepos. Other stacks: Unverified.
+The gates read only the plan, the task files and git, so they do not depend on the project's language. The rule files and CI templates exist for TypeScript (`--stack ts`), Go (`--stack go`) and C# 9 and later (`--stack csharp`); `--stack none` installs neither. Real use so far: TypeScript and Go monorepos. Other stacks: Unverified.
 
 ## What would change a row
 

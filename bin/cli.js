@@ -27,7 +27,7 @@ Passed to the project installer
   --claude         agents + rules -> .claude/                 (default)
   --agy            plugin -> .agents/plugins/dev-workflow/    (Antigravity agy)
   --all            both
-  --stack <ts|go|none>   server rule set (default ts)
+  --stack <ts|go|csharp|none>   server rule set (default ts)
 
 Other
   --rules          always install the generic rule files (frontend, security, ui-copy, stack rules)
@@ -65,7 +65,7 @@ for (let i = 0; i < args.length; i++) {
   else if (opt.dest === null) opt.dest = a;
   else { console.error(`unexpected argument: ${a}`); process.exit(1); }
 }
-if (opt.stack !== null && !['ts', 'go', 'none'].includes(opt.stack)) { console.error(`unknown stack: ${opt.stack} (ts | go | none)`); process.exit(1); }
+if (opt.stack !== null && !['ts', 'go', 'csharp', 'none'].includes(opt.stack)) { console.error(`unknown stack: ${opt.stack} (ts | go | csharp | none)`); process.exit(1); }
 if (opt.global && (opt.mode || opt.stack || opt.dest || opt.ci || opt.hooks)) { console.error('--global installs skills only; it takes no project-dir, --agy/--all/--claude, --stack, --ci or --hooks'); process.exit(1); }
 
 const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };

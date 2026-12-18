@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Rules
+- New server rule set for C# 9 and later: `--stack csharp` installs `api`, `database`, `code-style` and `testing` rules for ASP.NET Core and EF Core. The code-style rule ties each language feature to the version that introduced it, so an agent reads `<LangVersion>` and `<TargetFramework>` before it uses one. `--ci --stack csharp` installs a `dotnet` workflow. Written from the language and framework documentation; not yet used on real work.
+
 ## 2.1.0 — 2026-12-15
 
 ### QA browser

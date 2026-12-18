@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Install dev-workflow into a project.
-# Usage: install.sh [project-dir] [--claude|--agy|--all] [--stack ts|go|none] [--ci] [--force] [--backup-dir <dir>]
+# Usage: install.sh [project-dir] [--claude|--agy|--all] [--stack ts|go|csharp|none] [--ci] [--force] [--backup-dir <dir>]
 #   --claude (default)  agents + rules -> .claude/        (Claude Code)
 #   --agy               plugin -> .agents/plugins/dev-workflow/  (Antigravity `agy`)
 #   --all               both
-#   --stack ts (default) | go | none   which server rule set (api, database, code-style, testing) to install
+#   --stack ts (default) | go | csharp | none   which server rule set (api, database, code-style, testing) to install
 #   A rule file that differs from the package is kept even with --force; --rules --force replaces it.
 #   --rules / --no-rules   generic rule files (frontend, security, ui-copy, stack rules): always / never.
 #                       Default: installed, except into a project that already has rule files of its own.

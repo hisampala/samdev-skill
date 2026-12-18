@@ -1,0 +1,34 @@
+# Quality gates that do not depend on trusting an agent's report.
+# Installed by samdev-skill (--ci --stack csharp). Edit the commands to match the project, then make
+# "gates" a required status check on the main branch.
+name: dev-gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Actions are pinned to a commit; the comment names its release. Update both together.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73   # v6.1.0
+        with:
+          dotnet-version: 8.0.x          # set to the project's target framework, or use global-json-file
+      # --- project commands: replace with the real ones ---
+      - run: dotnet restore
+      - run: dotnet format --verify-no-changes --no-restore
+      - run: dotnet build --no-restore -warnaserror
+      - run: dotnet test --no-build
+      # --- dev-workflow mechanical gates ---
+      - name: Plan form, no contract stubs
+        run: |
+          if [ -f tasks/plan.md ]; then bash scripts/dev-check.sh commit; else echo "no tasks/plan.md, skipped"; fi
+      - name: Structured QA and review evidence
+        run: |
+          if ls tasks/qa/phase-*.result.json >/dev/null 2>&1; then bash scripts/dev-check.sh evidence; else echo "no evidence files, skipped"; fi
