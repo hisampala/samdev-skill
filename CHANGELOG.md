@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 — 2026-12-24
 
 ### Rules
 - New always-loaded rule `safety-first`: before the first command or edit of a task, and again before any step that leaves the machine or cannot be undone, check the target environment, the undo path, secrets, outside code and text, the reach of tools, and whether the change itself is security-sensitive. `dev-workflow` runs it as step 0 of "Before any work". It is installed with every rule mode, like `issue-log`, and the Antigravity plugin keeps it always on. It is an instruction, not a gate: no script checks that it ran.
