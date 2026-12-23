@@ -18,7 +18,8 @@ Generic version of a workflow proven on a large production monorepo. Project-spe
 | Production broken now, urgent | `dev-hotfix` skill (stabilise → smallest fix → owner's word) |
 | One file, wording, known bug, config, data clean-up/seed, deploy run, investigation | Do it directly. No plan/todo entries, no approval gate — issue log still applies. Still ask before destructive or outward-facing steps. Report result. |
 
-## Before any work: search order
+## Before any work: safety check, then search order
+0. **Safety first** — run the check in [rules/safety-first.md](rules/safety-first.md) before the first command or edit, and again before any step that leaves the machine or cannot be undone: target environment, undo path, secrets, outside code and text, reach, the change itself. Unsure → stop and ask.
 1. **Project memory** — read `docs/memory/index.md` (or the project's equivalent), open every note touching the task. Notes are pointers, not proof.
 2. **Recall** (ruvector `hooks_recall`, English query) if the project has it — pointer only.
 3. **Code search** — SocratiCode index first when it is fresh (`codebase_status` once per session), `rg` for exact names and whenever the index is missing or stale; always confirm today's `path:line` on disk. A stale index is worse than none: it returns code that no longer exists.
@@ -41,7 +42,7 @@ Main session is **Lead**. Subagents cannot spawn subagents, commit, tick todo, o
 
 Agent definitions (copy to `.claude/agents/` or `~/.claude/agents/`): [dev-search](agents/dev-search.md) · [dev-backend](agents/dev-backend.md) · [dev-frontend](agents/dev-frontend.md) · [dev-qa-lead](agents/dev-qa-lead.md) · [dev-qa](agents/dev-qa.md) · [dev-reviewer](agents/dev-reviewer.md) · [dev-devops](agents/dev-devops.md). Project-specific `.claude/agents/` files override these.
 
-Path-scoped rules (installed flat into the project's `.claude/rules/`, adjust `paths:` globs) — common: [frontend](rules/frontend.md) · [ui-copy](rules/ui-copy.md) · [qa-captures](rules/qa-captures.md) · [security](rules/security.md) · [issue-log](rules/issue-log.md) (no `paths:` — always loaded); per stack `api` · `database` · `code-style` · `testing` in [rules/ts/](rules/ts/), [rules/go/](rules/go/) or [rules/csharp/](rules/csharp/) (`install.sh --stack ts|go|csharp|none`). Other stack → `--stack none` and write those four from the project's own conventions. Git rules live in L3 step 5 (Lead only). Process rules (goal, docs freshness, changelog, memory) live in `references/`.
+Path-scoped rules (installed flat into the project's `.claude/rules/`, adjust `paths:` globs) — common: [frontend](rules/frontend.md) · [ui-copy](rules/ui-copy.md) · [qa-captures](rules/qa-captures.md) · [security](rules/security.md) · [issue-log](rules/issue-log.md) and [safety-first](rules/safety-first.md) (no `paths:` — always loaded); per stack `api` · `database` · `code-style` · `testing` in [rules/ts/](rules/ts/), [rules/go/](rules/go/) or [rules/csharp/](rules/csharp/) (`install.sh --stack ts|go|csharp|none`). Other stack → `--stack none` and write those four from the project's own conventions. Git rules live in L3 step 5 (Lead only). Process rules (goal, docs freshness, changelog, memory) live in `references/`.
 
 Builders self-check with **lint on own files only**. Lead runs typecheck **one package at a time** (parallel typecheck can OOM). Brief templates: [references/dispatch-briefs.md](references/dispatch-briefs.md).
 

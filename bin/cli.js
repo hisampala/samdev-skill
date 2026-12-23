@@ -32,7 +32,7 @@ Passed to the project installer
 Other
   --rules          always install the generic rule files (frontend, security, ui-copy, stack rules)
   --no-rules       never install them. Default: installed, except into a project that already has
-                   rule files of its own. issue-log and qa-captures rules are always installed.
+                   rule files of its own. issue-log, qa-captures and safety-first rules are always installed.
   --ci             add a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
   --hooks          register the approval hook and the role guard in .claude/settings.json (Claude Code)
   --diff           compare the installed copy with this package, change nothing

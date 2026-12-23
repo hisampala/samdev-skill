@@ -41,8 +41,8 @@ for (const a of fs.readdirSync(path.join(wf, 'agents'))) {
 const ruleFiles = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? ruleFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 for (const f of ruleFiles(path.join(wf, 'rules'))) {
   const txt = fs.readFileSync(f, 'utf8');
-  // issue-log.md is always on, so it carries no paths: frontmatter
-  if (path.basename(f) !== 'issue-log.md' && !/^---\n[\s\S]*?\n---\n/.test(txt)) bad(`${rel(f)}: no frontmatter`);
+  // issue-log.md and safety-first.md are always on, so they carry no paths: frontmatter
+  if (!['issue-log.md', 'safety-first.md'].includes(path.basename(f)) && !/^---\n[\s\S]*?\n---\n/.test(txt)) bad(`${rel(f)}: no frontmatter`);
   if (txt.length > 4000) bad(`${rel(f)}: ${txt.length} chars, over the 4000 budget`);
 }
 for (const stack of ['ts', 'go', 'csharp']) for (const r of ['api', 'database', 'code-style', 'testing'])

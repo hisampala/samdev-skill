@@ -8,7 +8,7 @@
 #   A rule file that differs from the package is kept even with --force; --rules --force replaces it.
 #   --rules / --no-rules   generic rule files (frontend, security, ui-copy, stack rules): always / never.
 #                       Default: installed, except into a project that already has rule files of its own.
-#                       The two rules the workflow itself reads (issue-log, qa-captures) are always installed.
+#                       The rules the workflow itself reads (issue-log, qa-captures, safety-first) are always installed.
 #   --ci                copy a GitHub Actions gate workflow -> .github/workflows/dev-gates.yml
 # Existing files are kept unless --force. --force first copies every file it replaces into
 # <project>/.samdev-backup/<timestamp>/ (or --backup-dir). Symlinked targets are never written through.
@@ -64,7 +64,7 @@ if [ "$MODE" = claude ] || [ "$MODE" = all ]; then
   for f in "$DEST/.claude/rules"/*.md; do [ -e "$f" ] || continue; case "$KNOWN" in *" $(basename "$f") "*) ;; *) OWN=1 ;; esac; done
   SKIPPED=0
   for f in "${RULES[@]}"; do
-    n="$(basename "$f")"; core=""; case "$n" in issue-log.md|qa-captures.md) core=1 ;; esac
+    n="$(basename "$f")"; core=""; case "$n" in issue-log.md|qa-captures.md|safety-first.md) core=1 ;; esac
     if [ -z "$core" ] && { [ "$RULESMODE" = core ] || { [ "$RULESMODE" = auto ] && [ -n "$OWN" ] && [ ! -e "$DEST/.claude/rules/$n" ]; }; }; then SKIPPED=$((SKIPPED+1)); continue; fi
     # Rule files are meant to be edited by the project (paths: globs, house rules). --force alone never replaces
     # one that differs from the package; --rules --force does, with a backup like every other replaced file.
@@ -94,9 +94,9 @@ if [ "$MODE" = agy ] || [ "$MODE" = all ]; then
     for f in "$SRC/agents"/*.md; do
       awk 'NR==1{print;next} !done && /^---$/{done=1} !done && /^(model|tools|disallowedTools):/{next} {print}' "$f" > "$P/agents/$(basename "$f")"
     done
-    # agy has no path-scoped rules: keep the issue log always on, index the rest for on-demand reads.
+    # agy has no path-scoped rules: keep the safety check and the issue log always on, index the rest for on-demand reads.
     R=".agents/plugins/dev-workflow/skills/dev-workflow/rules"
-    { cat "$SRC/rules/issue-log.md"
+    { cat "$SRC/rules/safety-first.md"; printf '\n'; cat "$SRC/rules/issue-log.md"
       printf '\n# Rules to read on demand\n\nBefore editing files of a kind below, read its rule file once per session (paths relative to the repository root):\n\n'
       if [ "$STACK" = none ]; then printf -- '- server / API code -> `%s/security.md`\n' "$R"
       else printf -- '- server / API code -> `%s/api.md`, `%s/code-style.md`, `%s/security.md`\n' "$R" "$R" "$R"

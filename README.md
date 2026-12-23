@@ -42,7 +42,7 @@ Agents left alone tend to build before agreeing on the goal, call work done with
 `dev-workflow` also ships:
 
 - **7 agents** — `dev-search` (read-only locator), `dev-backend`, `dev-frontend`, `dev-qa-lead`, `dev-qa`, `dev-reviewer`, `dev-devops`
-- **Rules** loaded by file path — common (`frontend`, `ui-copy`, `qa-captures`, `security`, `issue-log`) plus a server set per stack (`api`, `database`, `code-style`, `testing`) for **TypeScript**, **Go** or **C#** (9 and later)
+- **Rules** loaded by file path — common (`frontend`, `ui-copy`, `qa-captures`, `security`, `issue-log`, and `safety-first`, a check that runs before any work) plus a server set per stack (`api`, `database`, `code-style`, `testing`) for **TypeScript**, **Go** or **C#** (9 and later)
 - **A gate script** — `check.sh plan | commit | close | scope | evidence | resume` checks the plan (signals, paths, overlap, dependencies), leftover contract stubs, open Critical/High issues, the files an agent changed, and the QA and review records. It fails when it cannot run.
 - **An installer** for Claude Code and `agy`
 
@@ -143,7 +143,7 @@ Measured on a trial phase (one API slice, one page, about 200 lines of code):
 | Part | Tokens |
 |---|---|
 | Skill text on the Lead side | ~7–9k per phase |
-| Always loaded per session (descriptions + issue-log rule) | ~1.3k |
+| Always loaded per session (descriptions + issue-log and safety-first rules) | ~1.7k |
 | 4 subagents — 2 builders, QA, reviewer | ~375k |
 
 Almost all of the cost is the subagents (~85–110k each, mostly start-up), not the skill text. So:
@@ -175,7 +175,7 @@ dev-workflow/
                   project setup, token tools, UI craft
   agents/         dev-search, dev-backend, dev-frontend, dev-qa-lead, dev-qa,
                   dev-reviewer, dev-devops
-  rules/          common: frontend, ui-copy, qa-captures, security, issue-log
+  rules/          common: frontend, ui-copy, qa-captures, security, issue-log, safety-first
     ts/  go/  csharp/   per stack: api, database, code-style, testing
   scripts/        install.sh, check.sh (entry point), check.js (the checks)
 dev-debug/  dev-hotfix/  dev-refactor/  dev-retro/     one SKILL.md each
@@ -205,7 +205,7 @@ The skill set itself is tested two ways:
 bash tests/run.sh
 ```
 
-353 mechanical tests, no model calls: gates (fail-closed cases, evidence schema 2, path matching, plan validation), the approval record, the role guard hook fed the runtime's documented input, recovery states, installer safety (backup, diff, symlinks, refused paths, rules, hooks), the eval runner against a fake CLI, pinned workflows and a lint of every skill file. `tests/pack.sh` checks the package tarball: contents, a reproducible pack, install and upgrade. CI runs both on Linux and macOS, Node 22 and latest.
+356 mechanical tests, no model calls: gates (fail-closed cases, evidence schema 2, path matching, plan validation), the approval record, the role guard hook fed the runtime's documented input, recovery states, installer safety (backup, diff, symlinks, refused paths, rules, hooks), the eval runner against a fake CLI, pinned workflows and a lint of every skill file. `tests/pack.sh` checks the package tarball: contents, a reproducible pack, install and upgrade. CI runs both on Linux and macOS, Node 22 and latest.
 
 ```bash
 node evals/run.js
@@ -245,7 +245,7 @@ Honest about what has and has not been run:
 | `dev-workflow`, team mode | One full trial phase, end to end |
 | Gate script | Run against a real multi-phase plan (two bugs found and fixed there) |
 | Installer, `agy` plugin | Tested for every stack option; `agy plugin validate` passes |
-| Gates, approval record, role guard, recovery, installer | Covered by `tests/run.sh` (353 tests) and `tests/pack.sh`, on macOS locally. CI runs them on Linux and macOS, Node 22 and latest |
+| Gates, approval record, role guard, recovery, installer | Covered by `tests/run.sh` (356 tests) and `tests/pack.sh`, on macOS locally. CI runs them on Linux and macOS, Node 22 and latest |
 | Hooks on the real Claude Code CLI | Three runs: a typed `go` writes the approval record; a Write to an approval record is denied; a `dev-qa` Write to feature code is denied. Other guard rules are tested only against the documented hook input |
 | Behaviour evals | 7 scenarios passed on Sonnet with version 1.1.2, one run each (2026-12-09): a smoke test, not a pass rate. The 30 scenarios added since, and all 37 on this version, have **not** been run against a model. No pass rate is claimed |
 | CI workflow | Runs on GitHub on every push. The CI template for projects (`--ci`) is written; not yet run in a project |

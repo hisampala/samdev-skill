@@ -298,6 +298,7 @@ t "global: skills only, under fake HOME"      0 "^5$"                    sh -c "
 t "global: rejects project flags"             1 "skills only"            env HOME="$G" node "$CLI" --global --ci
 Y="$TMP/agy"; mkdir -p "$Y"
 t "agy: plugin built, no .claude"             1 "-"                      sh -c "node '$CLI' '$Y' --agy >/dev/null && test -e '$Y/.claude'"
+t "agy: safety check is always on"           0 "Safety first"           sh -c "head -1 '$Y/.agents/plugins/dev-workflow/rules/AGENTS.md'"
 t "L1 agy: plugin version follows the package"   0 "\"version\": \"$(node -p "require('$ROOT/package.json').version")\"" cat "$Y/.agents/plugins/dev-workflow/plugin.json"
 t "agy: agents carry no Claude-only keys"     1 "-"                      grep -rlE '^(model|tools|disallowedTools):' "$Y/.agents/plugins/dev-workflow/agents"
 if command -v agy >/dev/null 2>&1; then t "agy: plugin validates" 0 "Validation passed" in_dir "$Y" agy plugin validate .agents/plugins/dev-workflow; else echo "skip    agy: plugin validates (agy not installed)"; fi
@@ -566,6 +567,7 @@ INSTALL="$ROOT/dev-workflow/scripts/install.sh"
 RU="$TMP/ru"; mkdir -p "$RU/.claude/rules"; echo "# house style" > "$RU/.claude/rules/house.md"
 t "M11 install: project with its own rules gets no generic ones" 0 "generic rule file.s. not installed: this project has rule files of its own" bash "$INSTALL" "$RU" --stack ts
 t "M11 install: workflow rules are still installed"   0 "-" test -f "$RU/.claude/rules/issue-log.md" -a -f "$RU/.claude/rules/qa-captures.md"
+t "install: safety-first is installed beside own rules" 0 "Safety first" cat "$RU/.claude/rules/safety-first.md"
 t "M11 install: generic rules were not added"         1 "-" test -e "$RU/.claude/rules/security.md" -o -e "$RU/.claude/rules/code-style.md" -o -e "$RU/.claude/rules/ui-copy.md"
 t "M11 install: the project's own rule is untouched"  0 "house style" cat "$RU/.claude/rules/house.md"
 t "M11 install: --rules adds them"                    0 "-" sh -c "bash '$INSTALL' '$RU' --stack ts --rules >/dev/null && test -f '$RU/.claude/rules/security.md'"
@@ -578,6 +580,7 @@ t "install: the replaced rule is in the backup"       0 "our own issue rules" sh
 RN="$TMP/rn"; mkdir -p "$RN"
 t "M11 install: --no-rules skips generic rules"       0 "not installed .--no-rules." bash "$INSTALL" "$RN" --stack ts --no-rules
 t "M11 install: --no-rules keeps the workflow rules"  0 "-" test -f "$RN/.claude/rules/issue-log.md" -a ! -e "$RN/.claude/rules/frontend.md"
+t "install: --no-rules keeps safety-first"            0 "-" test -f "$RN/.claude/rules/safety-first.md"
 RD="$TMP/rd"; mkdir -p "$RD"
 t "M11 install: a project without rules gets all"     0 "-" sh -c "bash '$INSTALL' '$RD' --stack ts >/dev/null && test -f '$RD/.claude/rules/security.md' -a -f '$RD/.claude/rules/api.md'"
 t "M11 cli: passes --no-rules through"                0 "not installed .--no-rules." sh -c "mkdir -p '$TMP/rcli' && node '$CLI' '$TMP/rcli' --no-rules"
